@@ -2,9 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Clock,
+  Mic,
   Mic2,
+  MicOff,
   Play,
+  Radio,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Video,
@@ -23,11 +27,19 @@ import type {
 } from '../../types/music';
 import {
   BROWSE_CATEGORIES,
-  getSingerInitials,
   getSingersForLanguage,
   LANGUAGE_OPTIONS,
   rankSearchTracks,
 } from '../../utils/languageCatalog';
+import { SingerAvatar, useSingerAvatars } from '../SingerAvatar';
+import {
+  buildSearchSuggestions,
+  filterAndSortSearchTracks,
+  fuzzyMatchScore,
+  type DurationFilter,
+  type SearchSortBy,
+} from '../../utils/searchUtils';
+import { GENRE_SHELVES } from '../../utils/starterCatalog';
 import { Artwork } from '../Artwork';
 import { TrackRow } from '../TrackRow';
 
@@ -51,6 +63,7 @@ interface SearchViewProps {
   onSelectArtist: (artist: Artist) => void;
   onSelectPlaylist: (playlist: Playlist) => void;
   onSearchSubmitted?: (query: string) => void;
+  onStartRadio?: (track: Track) => void;
   getDownloadStatus?: (track: Track) => { status: 'idle' | 'downloading' | 'downloaded'; percent?: number };
   onDownloadTrack?: (track: Track) => void;
 }
@@ -69,6 +82,7 @@ const FILTER_TABS: Array<{ id: SearchFilter; label: string }> = [
 const PROVIDER_FILTERS: Array<{ id: 'all' | SourceProviderId; label: string }> = [
   { id: 'all', label: 'All' },
   { id: 'audius', label: 'Online' },
+  { id: 'youtube', label: 'YouTube' },
   { id: 'radio', label: 'Live FM' },
   { id: 'local', label: 'Offline' },
   { id: 'archive', label: 'Archive' },
@@ -113,6 +127,7 @@ export function SearchView({
   onSelectArtist,
   onSelectPlaylist,
   onSearchSubmitted,
+  onStartRadio,
   getDownloadStatus,
   onDownloadTrack,
 }: SearchViewProps) {
@@ -120,6 +135,11 @@ export function SearchView({
   const [language, setLanguage] = useState<LanguageFilterId>(initialLanguage);
   const [filter, setFilter] = useState<SearchFilter>('all');
   const [providerFilter, setProviderFilter] = useState<'all' | SourceProviderId>('all');
+  const [durationFilter, setDurationFilter] = useState<DurationFilter>('all');
+  const [downloadableOnly, setDownloadableOnly] = useState(false);
+  const [sortBy, setSortBy] = useState<SearchSortBy>('relevance');
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [voiceListening, setVoiceListening] = useState(false);
   const [loading, setLoading] = useState(false);
   const [remoteResult, setRemoteResult] = useState<ProviderSearchResponse | null>(null);
   const [remotePlaylists, setRemotePlaylists] = useState<CuratedPlaylist[]>([]);
@@ -252,6 +272,68 @@ export function SearchView({
   };
 
   const languageSingers = useMemo(() => getSingersForLanguage(language, 12), [language]);
+  const singerAvatars = useSingerAvatars(languageSingers.map((s) => s.name));
+  const allSingers = useMemo(() => getSingersForLanguage('all', 24), []);
+
+  const suggestions = useMemo(
+    () =>
+      buildSearchSuggestions({
+        query,
+        recentSearches,
+        singers: allSingers,
+        localTracks,
+        genres: GENRE_SHELVES.map((g) => g.label),
+        limit: 7,
+      }),
+    [allSingers, localTracks, query, recentSearches]
+  );
+
+  const toggleVoiceSearch = () => {
+    const win = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+      };
+    };
+    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!SpeechRec || voiceListening) return;
+    const rec = new SpeechRec();
+    rec.lang = 'en-IN';
+    rec.interimResults = false;
+    rec.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript?.trim();
+      if (transcript) {
+        setQuery(transcript);
+        setShowSuggestions(false);
+        void executeSearch(transcript, undefined, undefined, true);
+      }
+    };
+    rec.onerror = () => setVoiceListening(false);
+    rec.onend = () => setVoiceListening(false);
+    setVoiceListening(true);
+    rec.start();
+  };
+
+  const hasSpeechSupport =
+    typeof window !== 'undefined' &&
+    Boolean(
+      (window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown })
+        .SpeechRecognition ||
+        (window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown })
+          .webkitSpeechRecognition
+    );
 
   const matchedLocalTracks = useMemo(() => {
     if (!q) return localTracks;
@@ -260,7 +342,8 @@ export function SearchView({
         t.title.toLowerCase().includes(q) ||
         t.artist.toLowerCase().includes(q) ||
         t.album.toLowerCase().includes(q) ||
-        (t.metadata?.genre ?? '').toLowerCase().includes(q)
+        (t.metadata?.genre ?? '').toLowerCase().includes(q) ||
+        fuzzyMatchScore(q, `${t.title} ${t.artist}`) > 0.42
     );
   }, [localTracks, q]);
 
@@ -290,14 +373,25 @@ export function SearchView({
   }, [playlists, q]);
 
   const includeLocal = providerFilter === 'all' || providerFilter === 'local';
-  const combinedSongs = useMemo(
-    () =>
-      rankSearchTracks(
-        [...(includeLocal ? matchedLocalTracks : []), ...(remoteResult?.tracks ?? [])],
-        query
-      ),
-    [includeLocal, matchedLocalTracks, query, remoteResult?.tracks]
-  );
+  const combinedSongs = useMemo(() => {
+    const ranked = rankSearchTracks(
+      [...(includeLocal ? matchedLocalTracks : []), ...(remoteResult?.tracks ?? [])],
+      query
+    );
+    return filterAndSortSearchTracks(ranked, {
+      duration: durationFilter,
+      downloadableOnly,
+      sortBy,
+    });
+  }, [
+    downloadableOnly,
+    durationFilter,
+    includeLocal,
+    matchedLocalTracks,
+    query,
+    remoteResult?.tracks,
+    sortBy,
+  ]);
 
   const remoteVideos = remoteResult?.videos ?? [];
   const combinedArtists = useMemo(() => {
@@ -345,37 +439,87 @@ export function SearchView({
         </p>
       </div>
 
-      {/* Live Search Bar */}
-      <form onSubmit={handleSubmit} className="flex gap-2">
+      {/* Live Search Bar with Voice & Instant Autocomplete */}
+      <form onSubmit={handleSubmit} className="relative flex gap-2">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7E7E96]" />
           <input
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onFocus={() => setShowSuggestions(true)}
+            onBlur={() => window.setTimeout(() => setShowSuggestions(false), 160)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setShowSuggestions(true);
+            }}
             placeholder="Search singer, song, Punjabi, Bhojpuri, Bollywood, English..."
             aria-label="Search music catalog"
-            className="w-full rounded-xl border border-[#2C2C40] bg-[#15151E] py-3 pl-10 pr-10 text-sm text-[#F4F4F7] placeholder:text-[#6E6E85] focus:border-[#8B5CF6] focus:outline-none"
+            className="w-full rounded-xl border border-[#2C2C40] bg-[#15151E] py-3 pl-10 pr-20 text-sm text-[#F4F4F7] placeholder:text-[#6E6E85] focus:border-[#8B5CF6] focus:outline-none"
           />
-          {query && (
-            <button
-              type="button"
-              onClick={() => {
-                setQuery('');
-                setRemoteResult(null);
-                setRemotePlaylists([]);
-                setError(null);
-              }}
-              aria-label="Clear search"
-              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-[#7E7E96] hover:bg-white/10 hover:text-white"
-            >
-              <X className="h-4 w-4" />
-            </button>
+          <div className="absolute right-2.5 top-1/2 flex -translate-y-1/2 items-center gap-1">
+            {hasSpeechSupport && (
+              <button
+                type="button"
+                onClick={toggleVoiceSearch}
+                aria-label={voiceListening ? 'Listening for voice search' : 'Voice search'}
+                title={voiceListening ? 'Listening…' : 'Voice search'}
+                className={`rounded-lg p-1.5 transition-colors ${
+                  voiceListening
+                    ? 'animate-pulse bg-red-500/20 text-red-400'
+                    : 'text-[#7E7E96] hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                {voiceListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+              </button>
+            )}
+            {query && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setRemoteResult(null);
+                  setRemotePlaylists([]);
+                  setError(null);
+                }}
+                aria-label="Clear search"
+                className="rounded-full p-1 text-[#7E7E96] hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+
+          {/* Instant Autocomplete Suggestions Dropdown */}
+          {showSuggestions && query.trim().length > 0 && suggestions.length > 0 && (
+            <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-xl border border-[#2E2E44] bg-[#14141E] p-1.5 shadow-2xl shadow-black/60">
+              {suggestions.map((sug) => (
+                <button
+                  key={sug.id}
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setQuery(sug.query);
+                    setShowSuggestions(false);
+                    void executeSearch(sug.query, 'all', providerFilter, true);
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition-colors hover:bg-[#1F1F2E]"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Search className="h-3.5 w-3.5 shrink-0 text-[#8B5CF6]" />
+                    <span className="truncate font-medium text-[#F4F4F7]">{sug.label}</span>
+                  </div>
+                  {sug.sublabel && (
+                    <span className="ml-3 shrink-0 text-[11px] text-[#7E7E96]">{sug.sublabel}</span>
+                  )}
+                </button>
+              ))}
+            </div>
           )}
         </div>
         <button
           type="submit"
           disabled={loading}
+          onClick={() => setShowSuggestions(false)}
           className="rounded-xl bg-[#8B5CF6] px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-[#7C3AED] disabled:opacity-60 whitespace-nowrap shrink-0"
         >
           {loading ? 'Searching…' : 'Search'}
@@ -424,11 +568,12 @@ export function SearchView({
               onClick={() => handleQuickQuery(singer.query)}
               className="group flex w-[88px] shrink-0 flex-col items-center gap-2 text-center"
             >
-              <div
-                className={`flex h-16 w-16 items-center justify-center rounded-full border border-white/10 bg-gradient-to-br ${singer.gradient} text-sm font-bold text-white shadow-lg transition-transform group-hover:scale-105 group-hover:border-[#22D3EE]/70`}
-              >
-                {getSingerInitials(singer.name)}
-              </div>
+              <SingerAvatar
+                name={singer.name}
+                imageUrl={singerAvatars[singer.name]}
+                gradient={singer.gradient}
+                sizeClass="h-16 w-16"
+              />
               <div className="w-full">
                 <div className="truncate text-xs font-medium text-[#E4E4EC] group-hover:text-white">
                   {singer.name}
@@ -475,53 +620,113 @@ export function SearchView({
         </section>
       )}
 
-      {/* Filter & Source Bar (when searching) */}
+      {/* Filter, Source & Advanced Sort Bar (when searching) */}
       {hasActiveQuery && (
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Search filters">
-            {FILTER_TABS.map((tab) => {
-              const count = tabCount(tab.id);
-              return (
+        <div className="space-y-2.5">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Search filters">
+              {FILTER_TABS.map((tab) => {
+                const count = tabCount(tab.id);
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={filter === tab.id}
+                    onClick={() => {
+                      setFilter(tab.id);
+                      void executeSearch(query, tab.id, undefined, false);
+                    }}
+                    className={`rounded-lg px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      filter === tab.id
+                        ? 'bg-[#8B5CF6]/20 text-[#DDD6FE] ring-1 ring-[#8B5CF6]/50'
+                        : 'bg-[#171722] text-[#9A9AB0] hover:bg-[#222230] hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                    {count !== null && count > 0 ? ` (${count})` : ''}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-xs" role="group" aria-label="Filter by source">
+              {PROVIDER_FILTERS.map((pf) => (
                 <button
-                  key={tab.id}
+                  key={pf.id}
                   type="button"
-                  role="tab"
-                  aria-selected={filter === tab.id}
                   onClick={() => {
-                    setFilter(tab.id);
-                    void executeSearch(query, tab.id, undefined, false);
+                    setProviderFilter(pf.id);
+                    void executeSearch(query, undefined, pf.id, false);
                   }}
-                  className={`rounded-lg px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    filter === tab.id
-                      ? 'bg-[#8B5CF6]/20 text-[#DDD6FE] ring-1 ring-[#8B5CF6]/50'
-                      : 'bg-[#171722] text-[#9A9AB0] hover:bg-[#222230] hover:text-white'
+                  className={`transition-colors whitespace-nowrap ${
+                    providerFilter === pf.id
+                      ? 'font-medium text-[#22D3EE] underline decoration-[#22D3EE]/60 underline-offset-4'
+                      : 'text-[#8C8CA3] hover:text-[#F4F4F7]'
                   }`}
                 >
-                  {tab.label}
-                  {count !== null && count > 0 ? ` (${count})` : ''}
+                  {pf.label}
                 </button>
-              );
-            })}
+              ))}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 text-xs" role="group" aria-label="Filter by source">
-            {PROVIDER_FILTERS.map((pf) => (
+          {/* Advanced Duration / Offline / Sort Strip */}
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#222233] bg-[#13131C] px-3 py-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#8C8CA3]">
+              <SlidersHorizontal className="h-3.5 w-3.5 text-[#22D3EE]" />
+              Refine:
+            </span>
+            <select
+              aria-label="Filter by duration"
+              value={durationFilter}
+              onChange={(e) => setDurationFilter(e.target.value as DurationFilter)}
+              className="rounded-lg border border-[#2A2A3E] bg-[#191926] px-2.5 py-1 text-xs text-[#E4E4F0]"
+            >
+              <option value="all">Any length</option>
+              <option value="short">Short (&lt; 3 min)</option>
+              <option value="medium">Standard (3–6 min)</option>
+              <option value="long">Extended / Mix (6+ min)</option>
+            </select>
+
+            <select
+              aria-label="Sort search results"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SearchSortBy)}
+              className="rounded-lg border border-[#2A2A3E] bg-[#191926] px-2.5 py-1 text-xs text-[#E4E4F0]"
+            >
+              <option value="relevance">Sort: Relevance</option>
+              <option value="plays">Sort: Most Played</option>
+              <option value="duration-asc">Sort: Shortest</option>
+              <option value="duration-desc">Sort: Longest</option>
+              <option value="title">Sort: Title A–Z</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={() => setDownloadableOnly((v) => !v)}
+              className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+                downloadableOnly
+                  ? 'bg-[#22D3EE]/20 text-[#22D3EE] ring-1 ring-[#22D3EE]/40'
+                  : 'border border-[#2A2A3E] bg-[#191926] text-[#9A9AB0] hover:text-white'
+              }`}
+            >
+              Offline Ready
+            </button>
+
+            {(durationFilter !== 'all' || sortBy !== 'relevance' || downloadableOnly) && (
               <button
-                key={pf.id}
                 type="button"
                 onClick={() => {
-                  setProviderFilter(pf.id);
-                  void executeSearch(query, undefined, pf.id, false);
+                  setDurationFilter('all');
+                  setSortBy('relevance');
+                  setDownloadableOnly(false);
                 }}
-                className={`transition-colors whitespace-nowrap ${
-                  providerFilter === pf.id
-                    ? 'font-medium text-[#22D3EE] underline decoration-[#22D3EE]/60 underline-offset-4'
-                    : 'text-[#8C8CA3] hover:text-[#F4F4F7]'
-                }`}
+                className="ml-auto text-[11px] text-[#22D3EE] hover:underline"
               >
-                {pf.label}
+                Reset filters
               </button>
-            ))}
+            )}
           </div>
         </div>
       )}
@@ -576,27 +781,40 @@ export function SearchView({
         <section className="grid grid-cols-1 gap-4 lg:grid-cols-5">
           <div className="lg:col-span-2">
             <h2 className="mb-3 text-base font-semibold text-[#F4F4F7]">Top result</h2>
-            <button
-              type="button"
-              onClick={() => onPlayTrack(topSong, combinedSongs)}
-              className="group relative flex h-[196px] w-full flex-col justify-between overflow-hidden rounded-2xl border border-[#2A2A40] bg-gradient-to-br from-[#1D1635] via-[#151520] to-[#111D24] p-5 text-left transition-all hover:border-[#8B5CF6]/60"
-            >
-              <Artwork
-                src={topSong.artworkUrl}
-                alt={topSong.title}
-                className="h-20 w-20 shadow-xl"
-                rounded="rounded-xl"
-              />
+            <div className="group relative flex h-[196px] w-full flex-col justify-between overflow-hidden rounded-2xl border border-[#2A2A40] bg-gradient-to-br from-[#1D1635] via-[#151520] to-[#111D24] p-5 text-left transition-all hover:border-[#8B5CF6]/60">
+              <div className="flex items-start justify-between gap-3">
+                <Artwork
+                  src={topSong.artworkUrl}
+                  alt={topSong.title}
+                  className="h-20 w-20 shadow-xl"
+                  rounded="rounded-xl"
+                />
+                {onStartRadio && topSong.sourceProvider !== 'radio' && (
+                  <button
+                    type="button"
+                    onClick={() => onStartRadio(topSong)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#22D3EE]/40 bg-[#0D2129]/80 px-3 py-1 text-[11px] font-medium text-[#22D3EE] transition-colors hover:bg-[#22D3EE] hover:text-[#0E0E13]"
+                  >
+                    <Radio className="h-3 w-3" />
+                    Start Radio
+                  </button>
+                )}
+              </div>
               <div className="min-w-0 pr-14">
                 <div className="truncate text-lg font-semibold text-white">{topSong.title}</div>
                 <div className="mt-0.5 truncate text-xs text-[#A3A3BA]">
                   {topSong.artist} · {topSong.sourceProvider === 'radio' ? 'Live FM' : topSong.sourceProvider === 'local' ? 'Offline' : 'Song'}
                 </div>
               </div>
-              <span className="absolute bottom-5 right-5 flex h-12 w-12 items-center justify-center rounded-full bg-[#8B5CF6] text-white shadow-lg shadow-[#8B5CF6]/35 transition-transform group-hover:scale-105">
+              <button
+                type="button"
+                aria-label={`Play ${topSong.title}`}
+                onClick={() => onPlayTrack(topSong, combinedSongs)}
+                className="absolute bottom-5 right-5 flex h-12 w-12 items-center justify-center rounded-full bg-[#8B5CF6] text-white shadow-lg shadow-[#8B5CF6]/35 transition-transform group-hover:scale-105"
+              >
                 <Play className="h-5 w-5 fill-white translate-x-[1px]" />
-              </span>
-            </button>
+              </button>
+            </div>
           </div>
 
           <div className="lg:col-span-3">
@@ -654,9 +872,15 @@ export function SearchView({
             Songs ({combinedSongs.length})
           </h2>
           {combinedSongs.length === 0 ? (
-            <div className="rounded-xl border border-[#232333] bg-[#14141C] p-6 text-sm text-[#9A9AB0]">
-              No matching songs found. Try a different singer name or pick a language chip above.
-            </div>
+            remoteVideos.length > 0 ? (
+              <div className="rounded-xl border border-[#22D3EE]/25 bg-[#0F1E25] px-4 py-3 text-xs text-[#A5F3FC]">
+                Found {remoteVideos.length} matching YouTube Music Video{remoteVideos.length > 1 ? 's' : ''} below. Tap any video to watch &amp; listen.
+              </div>
+            ) : (
+              <div className="rounded-xl border border-[#232333] bg-[#14141C] p-6 text-sm text-[#9A9AB0]">
+                No matching songs found. Try a different singer name or pick a language chip above.
+              </div>
+            )
           ) : (
             <div className="rounded-2xl border border-[#232333] bg-[#14141C] p-2">
               {(filter === 'all' ? combinedSongs.slice(4) : combinedSongs).map((track, idx) => {
@@ -776,11 +1000,13 @@ export function SearchView({
         </section>
       )}
 
-      {/* Results: Videos (only shown when results exist or Videos tab explicitly selected) */}
-      {hasActiveQuery && (filter === 'videos' || (filter === 'all' && remoteVideos.length > 0)) && (
+      {/* Results: Videos (shown on Videos tab, or on All/Songs when YouTube matches exist) */}
+      {hasActiveQuery &&
+        (filter === 'videos' ||
+          ((filter === 'all' || filter === 'songs') && remoteVideos.length > 0)) && (
         <section>
           <h2 className="mb-3 text-base font-semibold text-[#F4F4F7]">
-            Videos ({remoteVideos.length})
+            YouTube Music Videos ({remoteVideos.length})
           </h2>
           {remoteVideos.length === 0 ? (
             <div className="rounded-xl border border-[#232333] bg-[#14141C] p-6 text-sm text-[#9A9AB0]">

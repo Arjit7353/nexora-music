@@ -15,6 +15,9 @@ import {
 import { getOrSynthesizeMoodAudio } from '../utils/synthAudio';
 import { saveResumeState } from '../utils/indexedDb';
 
+export type DspVibeMode = 'normal' | 'slowed-reverb' | 'nightcore' | 'bass-warmth' | 'spatial';
+export type AmbientSoundMode = 'off' | 'rain' | 'vinyl';
+
 export interface AudioEngineOptions {
   initialEqEnabled: boolean;
   initialEqPreset: EqualizerPresetId;
@@ -24,6 +27,7 @@ export interface AudioEngineOptions {
   onTrackPlayed?: (track: Track) => void;
   onTrackComplete?: (track: Track) => void;
   onEarlySkip?: (track: Track) => void;
+  onQueueExhausted?: (lastTrack: Track) => Promise<Track[]> | Track[];
   onEqChange?: (enabled: boolean, preset: EqualizerPresetId, bands: number[]) => void;
   onSpeedChange?: (speed: number) => void;
 }
@@ -35,6 +39,7 @@ export function useAudioEngine(options: AudioEngineOptions) {
   const audioCtxRef = useRef<AudioContext | null>(null);
   const sourceNodeRef = useRef<MediaElementAudioSourceNode | null>(null);
   const filtersRef = useRef<BiquadFilterNode[]>([]);
+  const analyserRef = useRef<AnalyserNode | null>(null);
   const sleepIntervalRef = useRef<number | null>(null);
   const lastResumeSaveRef = useRef<number>(0);
   const consecutiveErrorsRef = useRef<number>(0);
@@ -61,6 +66,15 @@ export function useAudioEngine(options: AudioEngineOptions) {
   const [eqBands, setEqBandsState] = useState<number[]>(options.initialEqBands);
   const [sleepEndsAt, setSleepEndsAt] = useState<number | null>(null);
   const [sleepSecondsLeft, setSleepSecondsLeft] = useState<number | null>(null);
+  const [sleepOnTrackEnd, setSleepOnTrackEndState] = useState(false);
+  const sleepOnTrackEndRef = useRef(false);
+  const [dspMode, setDspModeState] = useState<DspVibeMode>('normal');
+  const [ambientMode, setAmbientModeState] = useState<AmbientSoundMode>('off');
+  const ambientCtxRef = useRef<AudioContext | null>(null);
+  const [autoPlayEnabled, setAutoPlayEnabledState] = useState(true);
+  const autoPlayRef = useRef(true);
+  const onQueueExhaustedRef = useRef(options.onQueueExhausted);
+  onQueueExhaustedRef.current = options.onQueueExhausted;
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [activeEqStatus, setActiveEqStatus] = useState<'active' | 'bypassed-source' | 'off'>('off');
 
@@ -144,6 +158,12 @@ export function useAudioEngine(options: AudioEngineOptions) {
         completedIdsThisSessionRef.current.add(endedTrack.id);
         onTrackCompleteRef.current?.(endedTrack);
       }
+      if (sleepOnTrackEndRef.current) {
+        sleepOnTrackEndRef.current = false;
+        setSleepOnTrackEndState(false);
+        setIsPlaying(false);
+        return;
+      }
       const nextIdx = getNextTrackIndex({
         queueLength: queueRef.current.length,
         currentIndex: indexRef.current,
@@ -153,6 +173,18 @@ export function useAudioEngine(options: AudioEngineOptions) {
       });
       if (nextIdx >= 0) {
         void loadAndPlayIndex(nextIdx, true);
+      } else if (autoPlayRef.current && endedTrack && onQueueExhaustedRef.current) {
+        void Promise.resolve(onQueueExhaustedRef.current(endedTrack)).then((more) => {
+          if (Array.isArray(more) && more.length > 0) {
+            const startIdx = queueRef.current.length;
+            const nextQueue = [...queueRef.current, ...more];
+            queueRef.current = nextQueue;
+            setQueue(nextQueue);
+            void loadAndPlayIndex(startIdx, true);
+          } else {
+            setIsPlaying(false);
+          }
+        });
       } else {
         setIsPlaying(false);
       }
@@ -212,10 +244,15 @@ export function useAudioEngine(options: AudioEngineOptions) {
       for (let i = 0; i < filters.length - 1; i++) {
         filters[i].connect(filters[i + 1]);
       }
-      filters[filters.length - 1].connect(ctx.destination);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 128;
+      analyser.smoothingTimeConstant = 0.82;
+      filters[filters.length - 1].connect(analyser);
+      analyser.connect(ctx.destination);
       audioCtxRef.current = ctx;
       sourceNodeRef.current = source;
       filtersRef.current = filters;
+      analyserRef.current = analyser;
     }
     if (audioCtxRef.current.state === 'suspended') {
       void audioCtxRef.current.resume().catch(() => undefined);
@@ -582,6 +619,8 @@ export function useAudioEngine(options: AudioEngineOptions) {
   );
 
   const setSleepTimer = useCallback((minutes: number | null) => {
+    setSleepOnTrackEndState(false);
+    sleepOnTrackEndRef.current = false;
     if (!minutes || minutes <= 0) {
       setSleepEndsAt(null);
       setSleepSecondsLeft(null);
@@ -590,6 +629,138 @@ export function useAudioEngine(options: AudioEngineOptions) {
     const target = Date.now() + minutes * 60_000;
     setSleepEndsAt(target);
     setSleepSecondsLeft(minutes * 60);
+  }, []);
+
+  const setSleepOnTrackEnd = useCallback((enabled: boolean) => {
+    sleepOnTrackEndRef.current = enabled;
+    setSleepOnTrackEndState(enabled);
+    if (enabled) {
+      setSleepEndsAt(null);
+      setSleepSecondsLeft(null);
+    }
+  }, []);
+
+  const setDspMode = useCallback(
+    (mode: DspVibeMode) => {
+      setDspModeState(mode);
+      const isLive = Boolean(
+        currentTrackRef.current?.metadata?.isLive ||
+          currentTrackRef.current?.sourceProvider === 'radio'
+      );
+      if (mode === 'slowed-reverb') {
+        const speed = isLive ? 1 : 0.84;
+        setPlaybackSpeedState(speed);
+        if (audioRef.current) audioRef.current.playbackRate = speed;
+        const warmBands = [5, 4, 2, 1, 0, -1, -2, -2, -3, -3];
+        setEqEnabledState(true);
+        setEqPresetState('custom');
+        setEqBandsState(warmBands);
+        if (currentTrackRef.current && canUseEqualizer(currentTrackRef.current)) ensureWebAudioChain();
+        applyEqGains(true, warmBands, currentTrackRef.current);
+      } else if (mode === 'nightcore') {
+        const speed = isLive ? 1 : 1.18;
+        setPlaybackSpeedState(speed);
+        if (audioRef.current) audioRef.current.playbackRate = speed;
+        const brightBands = [2, 1, 0, 0, 1, 2, 3, 4, 4, 3];
+        setEqEnabledState(true);
+        setEqPresetState('custom');
+        setEqBandsState(brightBands);
+        if (currentTrackRef.current && canUseEqualizer(currentTrackRef.current)) ensureWebAudioChain();
+        applyEqGains(true, brightBands, currentTrackRef.current);
+      } else if (mode === 'bass-warmth') {
+        setPlaybackSpeedState(1);
+        if (audioRef.current) audioRef.current.playbackRate = 1;
+        const bassBands = [6, 5, 4, 2, 0, 0, 1, 1, 0, 0];
+        setEqEnabledState(true);
+        setEqPresetState('bass-boost');
+        setEqBandsState(bassBands);
+        if (currentTrackRef.current && canUseEqualizer(currentTrackRef.current)) ensureWebAudioChain();
+        applyEqGains(true, bassBands, currentTrackRef.current);
+      } else if (mode === 'spatial') {
+        setPlaybackSpeedState(1);
+        if (audioRef.current) audioRef.current.playbackRate = 1;
+        const spatialBands = [3, 2, 0, -1, 1, 2, 3, 4, 4, 3];
+        setEqEnabledState(true);
+        setEqPresetState('custom');
+        setEqBandsState(spatialBands);
+        if (currentTrackRef.current && canUseEqualizer(currentTrackRef.current)) ensureWebAudioChain();
+        applyEqGains(true, spatialBands, currentTrackRef.current);
+      } else {
+        setPlaybackSpeedState(1);
+        if (audioRef.current) audioRef.current.playbackRate = 1;
+        const flat = [...EQ_PRESETS.flat.gains];
+        setEqPresetState('flat');
+        setEqBandsState(flat);
+        applyEqGains(eqEnabled, flat, currentTrackRef.current);
+      }
+    },
+    [applyEqGains, ensureWebAudioChain, eqEnabled]
+  );
+
+  const getFrequencyData = useCallback((target: Uint8Array<ArrayBuffer>): boolean => {
+    const analyser = analyserRef.current;
+    if (!analyser || audioRef.current?.paused) return false;
+    analyser.getByteFrequencyData(target);
+    return true;
+  }, []);
+
+  const setAutoPlayEnabled = useCallback((enabled: boolean) => {
+    autoPlayRef.current = enabled;
+    setAutoPlayEnabledState(enabled);
+  }, []);
+
+  const setAmbientMode = useCallback((mode: AmbientSoundMode) => {
+    setAmbientModeState(mode);
+    if (ambientCtxRef.current) {
+      void ambientCtxRef.current.close().catch(() => undefined);
+      ambientCtxRef.current = null;
+    }
+    if (mode === 'off') return;
+    const Ctx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+
+    const ctx = new Ctx();
+    const bufferSize = ctx.sampleRate * 2;
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+
+    if (mode === 'rain') {
+      // Pink-ish warm rain noise
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < bufferSize; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.997 * b0 + white * 0.029;
+        b1 = 0.985 * b1 + white * 0.032;
+        b2 = 0.95 * b2 + white * 0.048;
+        data[i] = (b0 + b1 + b2 + white * 0.08) * 0.25;
+      }
+    } else {
+      // Subtle warm vinyl crackle
+      for (let i = 0; i < bufferSize; i++) {
+        const pop = Math.random() > 0.9985 ? (Math.random() * 2 - 1) * 0.7 : 0;
+        const hiss = (Math.random() * 2 - 1) * 0.02;
+        data[i] = pop + hiss;
+      }
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = mode === 'rain' ? 'lowpass' : 'bandpass';
+    filter.frequency.value = mode === 'rain' ? 950 : 1800;
+
+    const gain = ctx.createGain();
+    gain.gain.value = mode === 'rain' ? 0.14 : 0.12;
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start();
+    ambientCtxRef.current = ctx;
   }, []);
 
   useEffect(() => {
@@ -617,6 +788,41 @@ export function useAudioEngine(options: AudioEngineOptions) {
     setQueue((prev) => {
       const next = [...prev, track];
       queueRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const playNext = useCallback((track: Track) => {
+    if (track.mediaKind === 'video' || track.sourceProvider === 'youtube') return;
+    setQueue((prev) => {
+      const insertAt = Math.min(prev.length, Math.max(0, indexRef.current + 1));
+      const next = [...prev.slice(0, insertAt), track, ...prev.slice(insertAt)];
+      queueRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const moveQueueItem = useCallback((fromIndex: number, toIndex: number) => {
+    setQueue((prev) => {
+      if (
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= prev.length ||
+        toIndex >= prev.length ||
+        fromIndex === toIndex
+      ) {
+        return prev;
+      }
+      const next = [...prev];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      queueRef.current = next;
+      setCurrentIndex((curr) => {
+        if (curr === fromIndex) return toIndex;
+        if (fromIndex < curr && toIndex >= curr) return curr - 1;
+        if (fromIndex > curr && toIndex <= curr) return curr + 1;
+        return curr;
+      });
       return next;
     });
   }, []);
@@ -702,6 +908,10 @@ export function useAudioEngine(options: AudioEngineOptions) {
     eqBands,
     activeEqStatus,
     sleepSecondsLeft,
+    sleepOnTrackEnd,
+    dspMode,
+    ambientMode,
+    autoPlayEnabled,
     playbackError,
     playTrack,
     togglePlay,
@@ -718,7 +928,14 @@ export function useAudioEngine(options: AudioEngineOptions) {
     setEqPreset,
     setEqBandGain,
     setSleepTimer,
+    setSleepOnTrackEnd,
+    setDspMode,
+    setAmbientMode,
+    setAutoPlayEnabled,
+    getFrequencyData,
     addToQueue,
+    playNext,
+    moveQueueItem,
     removeFromQueue,
     clearQueue,
   };

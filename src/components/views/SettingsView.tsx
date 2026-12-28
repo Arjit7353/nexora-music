@@ -24,6 +24,8 @@ interface SettingsViewProps {
   devices: DeviceInfo[];
   currentDeviceId: string;
   activeEqStatus: 'active' | 'bypassed-source' | 'off';
+  theme?: 'dark' | 'light';
+  onToggleTheme?: () => void;
   onSignIn: () => void;
   onSignOut: () => void;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
@@ -43,6 +45,8 @@ export function SettingsView({
   devices,
   currentDeviceId,
   activeEqStatus,
+  theme = 'dark',
+  onToggleTheme,
   onSignIn,
   onSignOut,
   onUpdateSettings,
@@ -59,11 +63,42 @@ export function SettingsView({
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-2xl font-semibold text-[#F4F4F7] sm:text-3xl">Settings & Account</h1>
+        <h1 className="text-2xl font-semibold text-[#F4F4F7] sm:text-3xl">Settings &amp; Account</h1>
         <p className="mt-1 text-sm text-[#9A9AB0]">
-          Manage Firebase cloud sync, audio equalizer preferences, privacy controls, and connected devices.
+          Manage Firebase cloud sync, appearance theme, audio equalizer preferences, privacy controls, and connected devices.
         </p>
       </div>
+
+      {onToggleTheme && (
+        <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#232333] bg-[#15151C] p-6">
+          <div>
+            <h2 className="text-base font-semibold text-[#F4F4F7]">Appearance Theme</h2>
+            <p className="mt-0.5 text-xs text-[#9A9AB0]">
+              Switch between AMOLED Dark Studio and Crisp Light Studio across every page.
+            </p>
+          </div>
+          <div className="inline-flex rounded-xl border border-[#2B2B40] bg-[#101017] p-1 text-xs font-medium">
+            <button
+              type="button"
+              onClick={() => theme === 'light' && onToggleTheme()}
+              className={`rounded-lg px-4 py-1.5 transition-colors ${
+                theme === 'dark' ? 'bg-[#8B5CF6] text-white' : 'text-[#9A9AB0] hover:text-white'
+              }`}
+            >
+              Dark Mode
+            </button>
+            <button
+              type="button"
+              onClick={() => theme === 'dark' && onToggleTheme()}
+              className={`rounded-lg px-4 py-1.5 transition-colors ${
+                theme === 'light' ? 'bg-[#8B5CF6] text-white' : 'text-[#9A9AB0] hover:text-white'
+              }`}
+            >
+              Light Mode
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Account & Sync */}
       <section className="rounded-2xl border border-[#232333] bg-[#15151C] p-6">

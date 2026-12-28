@@ -9,6 +9,7 @@ import {
   AudiusProvider,
   createProviders,
   getLocalProviderInfo,
+  JioSaavnProvider,
   RadioBrowserProvider,
 } from './server/providers.ts';
 import type {
@@ -60,7 +61,7 @@ const searchSchema = z.object({
     .enum(['all', 'songs', 'artists', 'albums', 'videos', 'playlists'])
     .default('all'),
   provider: z
-    .enum(['all', 'local', 'radio', 'audius', 'archive', 'jamendo', 'youtube', 'licensed', 'future'])
+    .enum(['all', 'local', 'radio', 'jiosaavn', 'audius', 'archive', 'jamendo', 'youtube', 'licensed', 'future'])
     .default('all'),
   limit: z.coerce.number().int().min(1).max(25).default(12),
 });
@@ -86,6 +87,7 @@ app.get('/api/providers', (_req, res) => {
     providers: [
       getLocalProviderInfo(),
       providers.radio.getInfo(),
+      providers.jiosaavn.getInfo(),
       providers.audius.getInfo(),
       providers.archive.getInfo(),
       providers.jamendo.getInfo(),
@@ -194,7 +196,7 @@ app.get('/api/discover/feed', async (req, res) => {
     return;
   }
 
-  const audius = new AudiusProvider(process.env.AUDIUS_APP_NAME);
+  const jiosaavn = new JioSaavnProvider();
   const radio = new RadioBrowserProvider();
   const moodSpec = MOOD_QUERY_MAP[mood];
 
@@ -213,36 +215,32 @@ app.get('/api/discover/feed', async (req, res) => {
     radioIndiaRes,
     radioGlobalRes,
   ] = await Promise.allSettled([
-    audius.fetchTrendingPlaylists(10),
-    audius.searchPlaylists(
+    jiosaavn.searchPlaylists('trending india hits', 10, 'Trending'),
+    jiosaavn.searchPlaylists(
       language === 'punjabi'
-        ? 'punjabi'
+        ? 'punjabi hits'
         : language === 'bhojpuri'
-        ? 'bhojpuri'
+        ? 'bhojpuri hits'
         : language === 'haryanvi'
-        ? 'haryanvi'
+        ? 'haryanvi hits'
         : language === 'south'
-        ? 'tamil'
+        ? 'tamil hits'
         : language === 'english'
-        ? 'pop hits'
+        ? 'english pop hits'
         : moodSpec.query,
       10,
-      language !== 'all' ? language : mood === 'for-you' ? 'Chill' : mood
+      language !== 'all' ? language : mood === 'for-you' ? 'For You' : mood
     ),
-    mood === 'for-you'
-      ? audius.fetchTrendingTracks(undefined, 18)
-      : mood === 'hindi' || mood === 'retro'
-      ? audius.search(moodSpec.query, 'songs', 18).then((r) => r.tracks)
-      : audius.fetchTrendingTracks(moodSpec.genre, 18),
-    audius.search('hindi bollywood', 'songs', 14).then((r) => r.tracks),
-    audius.fetchTrendingTracks('Pop', 12),
-    audius.fetchTrendingTracks('Hip-Hop/Rap', 12),
-    audius.search('punjabi', 'songs', 14).then((r) => r.tracks),
-    audius.search('bhojpuri', 'songs', 14).then((r) => r.tracks),
-    audius.search('haryanvi', 'songs', 12).then((r) => r.tracks),
-    audius.search('tamil', 'songs', 12).then((r) => r.tracks),
+    jiosaavn.search(moodSpec.query, 'songs', 18).then((r) => r.tracks),
+    jiosaavn.search('hindi bollywood top hits', 'songs', 14).then((r) => r.tracks),
+    jiosaavn.search('english pop hits', 'songs', 10).then((r) => r.tracks),
+    jiosaavn.search('english hip hop hits', 'songs', 10).then((r) => r.tracks),
+    jiosaavn.search('punjabi trending hits', 'songs', 14).then((r) => r.tracks),
+    jiosaavn.search('bhojpuri trending', 'songs', 14).then((r) => r.tracks),
+    jiosaavn.search('haryanvi hits', 'songs', 12).then((r) => r.tracks),
+    jiosaavn.search('tamil telugu hits', 'songs', 12).then((r) => r.tracks),
     seed
-      ? audius.search(seed, 'songs', 12).then((r) => r.tracks)
+      ? jiosaavn.search(seed, 'songs', 12).then((r) => r.tracks)
       : Promise.resolve([] as Track[]),
     radio.fetchStations({
       countryCode: 'IN',
@@ -303,9 +301,9 @@ app.get('/api/playlists/search', async (req, res) => {
     res.json({ playlists: [] });
     return;
   }
-  const audius = new AudiusProvider(process.env.AUDIUS_APP_NAME);
+  const jiosaavn = new JioSaavnProvider();
   try {
-    const playlists = await audius.searchPlaylists(q, 10);
+    const playlists = await jiosaavn.searchPlaylists(q, 10);
     res.json({ playlists });
   } catch {
     res.json({ playlists: [] });
@@ -323,9 +321,12 @@ app.get('/api/playlists/:sourceId/tracks', async (req, res) => {
     res.json({ tracks: cached.tracks });
     return;
   }
+  const jiosaavn = new JioSaavnProvider();
   const audius = new AudiusProvider(process.env.AUDIUS_APP_NAME);
   try {
-    const tracks = await audius.fetchPlaylistTracks(sourceId);
+    const tracks = /^[0-9]{1,20}$/.test(sourceId)
+      ? await jiosaavn.fetchPlaylistTracks(sourceId)
+      : await audius.fetchPlaylistTracks(sourceId);
     playlistTracksCache.set(sourceId, { expiresAt: Date.now() + FEED_CACHE_TTL_MS, tracks });
     res.json({ tracks });
   } catch (err) {
@@ -458,6 +459,25 @@ app.get('/api/media/download', downloadLimiter, async (req, res) => {
     audiusUrl.searchParams.set('app_name', process.env.AUDIUS_APP_NAME || 'NEXORA_MUSIC');
     targetUrl = audiusUrl.toString();
     defaultExt = 'mp3';
+  } else if (provider === 'jiosaavn') {
+    if (!rawUrl) {
+      res.status(400).json({ error: 'JioSaavn media URL is required.' });
+      return;
+    }
+    try {
+      const parsed = new URL(rawUrl);
+      const isSaavnHost =
+        parsed.hostname === 'saavncdn.com' || parsed.hostname.endsWith('.saavncdn.com');
+      if (parsed.protocol !== 'https:' || !isSaavnHost || isBlockedHostname(parsed.hostname)) {
+        res.status(403).json({ error: 'Only verified JioSaavn HTTPS media is allowed.' });
+        return;
+      }
+      targetUrl = parsed.toString();
+      defaultExt = 'm4a';
+    } catch {
+      res.status(400).json({ error: 'Invalid JioSaavn media URL.' });
+      return;
+    }
   } else if (provider === 'archive') {
     if (!rawUrl) {
       res.status(400).json({ error: 'Archive media URL is required.' });
@@ -576,6 +596,7 @@ app.get('/api/search', async (req, res) => {
   const providerList = [
     getLocalProviderInfo(),
     adapters.radio.getInfo(),
+    adapters.jiosaavn.getInfo(),
     adapters.audius.getInfo(),
     adapters.archive.getInfo(),
     adapters.jamendo.getInfo(),
@@ -592,7 +613,7 @@ app.get('/api/search', async (req, res) => {
 
   const targetKeys: Array<Exclude<SourceProviderId, 'local'>> =
     provider === 'all'
-      ? ['radio', 'audius', 'archive', 'jamendo', 'youtube', 'licensed', 'future']
+      ? ['jiosaavn', 'radio', 'audius', 'archive', 'jamendo', 'youtube', 'licensed', 'future']
       : provider === 'local'
       ? []
       : [provider];
@@ -661,13 +682,437 @@ app.get('/api/youtube/embed-policy', (req, res) => {
   });
 });
 
+const artistAvatarCache = new Map<string, { expiresAt: number; url: string }>();
+const AVATAR_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+async function fetchArtistAvatarUrl(name: string): Promise<string> {
+  const key = name.trim().toLowerCase();
+  if (!key) return '';
+  const cached = artistAvatarCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.url;
+
+  try {
+    const endpoint = new URL('https://itunes.apple.com/search');
+    endpoint.searchParams.set('term', name.trim());
+    endpoint.searchParams.set('entity', 'song');
+    endpoint.searchParams.set('limit', '1');
+    const res = await fetch(endpoint.toString(), { signal: AbortSignal.timeout(4500) });
+    if (!res.ok) return '';
+    const payload = (await res.json()) as {
+      results?: Array<{ artworkUrl100?: string }>;
+    };
+    const raw = payload.results?.[0]?.artworkUrl100 || '';
+    const hd = raw ? raw.replace(/100x100bb/i, '300x300bb') : '';
+    if (hd) {
+      artistAvatarCache.set(key, { expiresAt: Date.now() + AVATAR_CACHE_TTL_MS, url: hd });
+    }
+    return hd;
+  } catch {
+    return '';
+  }
+}
+
+app.get('/api/artists/avatars', async (req, res) => {
+  const rawNames = typeof req.query.names === 'string' ? req.query.names : '';
+  const names = rawNames
+    .split(',')
+    .map((n) => n.trim())
+    .filter((n) => n.length >= 2 && n.length <= 60)
+    .slice(0, 24);
+
+  if (names.length === 0) {
+    res.json({ avatars: {} });
+    return;
+  }
+
+  const entries = await Promise.all(
+    names.map(async (name) => [name, await fetchArtistAvatarUrl(name)] as const)
+  );
+  const avatars: Record<string, string> = {};
+  for (const [name, url] of entries) {
+    if (url) avatars[name] = url;
+  }
+  res.json({ avatars });
+});
+
+function cleanMediaTitleForMatch(title: string): string {
+  return title
+    .replace(/\((?:official|lyric|lyrics|audio|video|music video|full song|hd|4k|remix)[^)]*\)/gi, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\|.*$/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function buildAudioMatchCandidates(title: string): string[] {
+  const candidates: string[] = [];
+  const push = (s: string) => {
+    const cleaned = s.trim();
+    if (cleaned.length >= 2 && !candidates.some((c) => c.toLowerCase() === cleaned.toLowerCase())) {
+      candidates.push(cleaned);
+    }
+  };
+
+  const fullClean = cleanMediaTitleForMatch(title);
+  push(fullClean);
+
+  for (const part of title.split(/\||—|–| - /)) {
+    push(cleanMediaTitleForMatch(part));
+  }
+
+  const words = fullClean.split(/\s+/).filter((w) => w.length >= 2);
+  if (words.length >= 2) push(words.slice(0, 2).join(' '));
+  if (words.length >= 1 && words[0].length >= 4) push(words[0]);
+
+  return candidates.slice(0, 4);
+}
+
+app.get('/api/resolve-match', async (req, res) => {
+  const title = typeof req.query.title === 'string' ? req.query.title.trim() : '';
+  const artist = typeof req.query.artist === 'string' ? req.query.artist.trim() : '';
+  const target = req.query.target === 'video' ? 'video' : 'audio';
+
+  if (!title) {
+    res.status(400).json({ error: 'Title is required.' });
+    return;
+  }
+
+  const cleanTitle = cleanMediaTitleForMatch(title) || title;
+  const cleanArtist =
+    artist && !/youtube|official|records|music|t-series/i.test(artist) ? artist : '';
+  const query = cleanArtist ? `${cleanTitle} ${cleanArtist}`.trim() : cleanTitle;
+  const adapters = createProviders();
+
+  if (target === 'video') {
+    try {
+      const result = await adapters.youtube.search(`${query} official video`, 'videos', 6);
+      res.json({
+        found: result.videos.length > 0,
+        video: result.videos[0] ?? null,
+        alternatives: result.videos.slice(0, 5),
+      });
+    } catch {
+      res.json({ found: false, video: null, alternatives: [] });
+    }
+    return;
+  }
+
+  const candidates = buildAudioMatchCandidates(title);
+  const audioMatches: Track[] = [];
+
+  for (const cand of candidates) {
+    const [saavnRes, audiusRes, jamendoRes, archiveRes] = await Promise.allSettled([
+      adapters.jiosaavn.search(cand, 'songs', 8),
+      adapters.audius.search(cand, 'songs', 8),
+      adapters.jamendo.getInfo().configured
+        ? adapters.jamendo.search(cand, 'songs', 5)
+        : Promise.resolve({ tracks: [], videos: [], artists: [], albums: [] }),
+      adapters.archive.search(cand, 'songs', 4),
+    ]);
+
+    if (saavnRes.status === 'fulfilled') audioMatches.push(...saavnRes.value.tracks);
+    if (audiusRes.status === 'fulfilled') audioMatches.push(...audiusRes.value.tracks);
+    if (jamendoRes.status === 'fulfilled') audioMatches.push(...jamendoRes.value.tracks);
+    if (archiveRes.status === 'fulfilled') audioMatches.push(...archiveRes.value.tracks);
+
+    if (audioMatches.length > 0) break;
+  }
+
+  const unique = filterSingleSongs(audioMatches, 900).slice(0, 6);
+  res.json({
+    found: unique.length > 0,
+    track: unique[0] ?? null,
+    alternatives: unique,
+  });
+});
+
+const vibeMixSchema = z.object({
+  prompt: z.string().trim().min(2).max(160),
+  language: z
+    .enum(['all', 'english', 'hindi', 'punjabi', 'bhojpuri', 'haryanvi', 'south'])
+    .default('all'),
+  limit: z.coerce.number().int().min(5).max(30).default(18),
+});
+
+function interpretVibePrompt(prompt: string, language: LanguageFilterId): {
+  searchQueries: string[];
+  moodLabel: string;
+} {
+  const lower = prompt.toLowerCase();
+  const queries: string[] = [];
+  const tags: string[] = [];
+
+  const langHint =
+    language !== 'all'
+      ? language === 'south'
+        ? 'tamil'
+        : language
+      : /\bhindi\b|\bbollywood\b|\bmonsoon\b|\bbaarish\b/.test(lower)
+      ? 'hindi bollywood'
+      : /\bpunjabi\b|\bbhangra\b/.test(lower)
+      ? 'punjabi'
+      : /\bbhojpuri\b/.test(lower)
+      ? 'bhojpuri'
+      : /\bharyanvi\b/.test(lower)
+      ? 'haryanvi'
+      : '';
+
+  if (/lofi|lo-fi|chill|rain|monsoon|night|study|focus|sleep|ambient/.test(lower)) {
+    tags.push('Chill / Lo-Fi');
+    queries.push(langHint ? `${langHint} lofi chill` : 'lofi chill ambient');
+  }
+  if (/gym|workout|pump|bass|hard|running|cardio|energy|beast/.test(lower)) {
+    tags.push('High Energy');
+    queries.push(langHint ? `${langHint} workout bass` : 'workout hip hop electronic');
+  }
+  if (/party|club|dance|dj|remix|friday|weekend/.test(lower)) {
+    tags.push('Party / Dance');
+    queries.push(langHint ? `${langHint} party remix` : 'party dance club');
+  }
+  if (/love|romantic|heart|date|soft|acoustic|soul/.test(lower)) {
+    tags.push('Romantic');
+    queries.push(langHint ? `${langHint} romantic` : 'romantic soul acoustic');
+  }
+  if (/sad|alone|breakup|melancholy|midnight|drive/.test(lower)) {
+    tags.push('Late Night Drive');
+    queries.push(langHint ? `${langHint} sad soulful` : 'midnight synthwave chill');
+  }
+  if (/90s|retro|classic|old|vintage/.test(lower)) {
+    tags.push('Retro Classics');
+    queries.push(langHint ? `${langHint} retro 90s` : 'retro classic');
+  }
+
+  if (queries.length === 0) {
+    queries.push(langHint ? `${langHint} ${prompt}` : prompt);
+    tags.push('Custom AI Vibe');
+  } else {
+    queries.push(prompt);
+  }
+
+  return {
+    searchQueries: Array.from(new Set(queries)).slice(0, 2),
+    moodLabel: tags.slice(0, 2).join(' · '),
+  };
+}
+
+app.post('/api/ai/vibe-mix', async (req, res) => {
+  const parsed = vibeMixSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Please enter a vibe prompt (2–160 characters).' });
+    return;
+  }
+
+  const { prompt, language, limit } = parsed.data;
+  const interpreted = interpretVibePrompt(prompt, language);
+  const adapters = createProviders();
+
+  const results = await Promise.allSettled([
+    ...interpreted.searchQueries.map((q) => adapters.jiosaavn.search(q, 'songs', Math.ceil(limit * 0.7))),
+    ...interpreted.searchQueries.map((q) => adapters.audius.search(q, 'songs', Math.ceil(limit * 0.5))),
+  ]);
+
+  const collected: Track[] = [];
+  for (const r of results) {
+    if (r.status === 'fulfilled') {
+      collected.push(...r.value.tracks);
+    }
+  }
+
+  const tracks = filterSingleSongs(collected, 900).slice(0, limit);
+  res.json({
+    prompt,
+    moodLabel: interpreted.moodLabel,
+    queries: interpreted.searchQueries,
+    tracks,
+  });
+});
+
+function collectPlaylistVideoRenderers(
+  node: unknown,
+  out: Array<{ title: string; videoId: string }>,
+  limit: number
+): void {
+  if (!node || typeof node !== 'object' || out.length >= limit) return;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectPlaylistVideoRenderers(item, out, limit);
+      if (out.length >= limit) return;
+    }
+    return;
+  }
+  const obj = node as Record<string, unknown>;
+  const pvr = obj.playlistVideoRenderer as Record<string, unknown> | undefined;
+  if (pvr && typeof pvr.videoId === 'string') {
+    const titleObj = pvr.title as { runs?: Array<{ text?: string }>; simpleText?: string } | undefined;
+    const title =
+      titleObj?.runs?.map((x) => x.text ?? '').join('').trim() ||
+      titleObj?.simpleText?.trim() ||
+      '';
+    if (title) out.push({ title, videoId: pvr.videoId });
+    if (out.length >= limit) return;
+  }
+  for (const val of Object.values(obj)) {
+    if (val && typeof val === 'object') {
+      collectPlaylistVideoRenderers(val, out, limit);
+      if (out.length >= limit) return;
+    }
+  }
+}
+
+app.post('/api/import/playlist', async (req, res) => {
+  const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+  if (!rawUrl) {
+    res.status(400).json({ error: 'Please paste a valid Spotify or YouTube playlist URL.' });
+    return;
+  }
+
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(rawUrl);
+  } catch {
+    res.status(400).json({ error: 'Invalid URL format.' });
+    return;
+  }
+
+  const host = parsedUrl.hostname.toLowerCase();
+  const jiosaavn = new JioSaavnProvider();
+  let playlistName = 'Imported Playlist';
+  let sourceQueries: string[] = [];
+
+  try {
+    if (host.includes('spotify.com')) {
+      const match = /\/playlist\/([a-zA-Z0-9]+)/.exec(parsedUrl.pathname);
+      if (!match?.[1]) {
+        res.status(400).json({ error: 'Could not find a Spotify playlist ID in that URL.' });
+        return;
+      }
+      const embedRes = await fetch(`https://open.spotify.com/embed/playlist/${match[1]}`, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        },
+        signal: AbortSignal.timeout(9000),
+      });
+      if (!embedRes.ok) throw new Error(`Spotify returned HTTP ${embedRes.status}.`);
+      const html = await embedRes.text();
+      const nextChunk = html.split('id="__NEXT_DATA__"')[1];
+      const jsonStr = nextChunk
+        ? nextChunk.slice(nextChunk.indexOf('>') + 1, nextChunk.indexOf('</script>'))
+        : '';
+      const data = jsonStr ? (JSON.parse(jsonStr) as Record<string, unknown>) : null;
+      const entity = (
+        (data?.props as Record<string, unknown> | undefined)?.pageProps as Record<string, unknown> | undefined
+      )?.state as Record<string, unknown> | undefined;
+      const plEntity = (entity?.data as Record<string, unknown> | undefined)?.entity as
+        | { name?: string; title?: string; trackList?: Array<{ title?: string; subtitle?: string }> }
+        | undefined;
+      playlistName = plEntity?.name || plEntity?.title || 'Spotify Playlist';
+      sourceQueries = (plEntity?.trackList ?? [])
+        .slice(0, 18)
+        .map((t) => `${t.title ?? ''} ${t.subtitle ?? ''}`.trim())
+        .filter(Boolean);
+    } else if (host.includes('youtube.com') || host.includes('youtu.be')) {
+      const listId = parsedUrl.searchParams.get('list');
+      if (!listId || !/^[a-zA-Z0-9_-]{8,64}$/.test(listId)) {
+        res.status(400).json({ error: 'Could not find a valid YouTube playlist (?list=...) ID.' });
+        return;
+      }
+      const ytRes = await fetch(`https://www.youtube.com/playlist?list=${encodeURIComponent(listId)}`, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept-Language': 'en-US,en;q=0.9',
+        },
+        signal: AbortSignal.timeout(9000),
+      });
+      if (!ytRes.ok) throw new Error(`YouTube returned HTTP ${ytRes.status}.`);
+      const html = await ytRes.text();
+      const match = html.match(/var ytInitialData = (\{.+?\});<\/script>/);
+      const data = match?.[1] ? (JSON.parse(match[1]) as Record<string, unknown>) : null;
+      const meta = (data?.metadata as { playlistMetadataRenderer?: { title?: string } } | undefined)
+        ?.playlistMetadataRenderer;
+      if (meta?.title) playlistName = meta.title;
+      const vids: Array<{ title: string; videoId: string }> = [];
+      collectPlaylistVideoRenderers(data, vids, 18);
+      sourceQueries = vids.map((v) => cleanMediaTitleForMatch(v.title) || v.title).filter(Boolean);
+    } else {
+      res.status(400).json({ error: 'Only Spotify and YouTube playlist URLs are supported.' });
+      return;
+    }
+
+    if (sourceQueries.length === 0) {
+      res.status(404).json({ error: 'No public tracks found in that playlist.' });
+      return;
+    }
+
+    const matched: Track[] = [];
+    const settled = await Promise.allSettled(
+      sourceQueries.map((q) => jiosaavn.search(q, 'songs', 2))
+    );
+    for (const r of settled) {
+      if (r.status === 'fulfilled' && r.value.tracks[0]) {
+        matched.push(r.value.tracks[0]);
+      }
+    }
+
+    res.json({
+      playlistName,
+      totalFound: sourceQueries.length,
+      tracks: filterSingleSongs(matched, 900),
+    });
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'Unable to import playlist right now.',
+    });
+  }
+});
+
+app.get('/api/jiosaavn/artist', async (req, res) => {
+  const name = typeof req.query.name === 'string' ? req.query.name.trim() : '';
+  if (!name) {
+    res.status(400).json({ error: 'Artist name is required.' });
+    return;
+  }
+  const jiosaavn = new JioSaavnProvider();
+  try {
+    const [searchRes, avatarUrl] = await Promise.all([
+      jiosaavn.search(name, 'songs', 20),
+      fetchArtistAvatarUrl(name),
+    ]);
+    const tracks = filterSingleSongs(searchRes.tracks, 900);
+    res.json({
+      artist: {
+        id: `jiosaavn_artist_${encodeURIComponent(name.toLowerCase())}`,
+        name,
+        artworkUrl: avatarUrl || tracks[0]?.artworkUrl || '',
+        genre: tracks[0]?.metadata?.language || 'Indian & Global Music',
+        bio: `Top songs and hits by ${name} on JioSaavn.`,
+        sourceProvider: 'jiosaavn',
+      },
+      tracks,
+    });
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'Unable to load artist details.',
+    });
+  }
+});
+
 app.use('/api/*', (_req, res) => {
   res.status(404).json({ error: 'API route not found.' });
 });
 
 async function startServer() {
   if (!isProd) {
-    if (process.env.ENABLE_HMR !== 'true') {
+    const enableHmr = process.env.DISABLE_HMR !== 'true';
+    // Ensure dev browser responses are never served stale from HTTP cache
+    app.use((req, res, next) => {
+      if (!req.path.startsWith('/api/')) {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      }
+      next();
+    });
+    if (!enableHmr) {
       // Preview environments disable HMR WebSockets; stub /@vite/client with full
       // style-injection and hot-context exports so no failing WebSocket is opened.
       app.get('/@vite/client', (_req, res) => {
@@ -721,7 +1166,7 @@ export class ErrorOverlay extends HTMLElement {}
     const vite = await createServer({
       server: {
         middlewareMode: true,
-        hmr: process.env.ENABLE_HMR === 'true',
+        hmr: enableHmr,
       },
       appType: 'spa',
     });

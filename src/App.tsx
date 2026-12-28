@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   deleteUser,
   onAuthStateChanged,
@@ -10,12 +11,17 @@ import {
   Compass,
   Download,
   Home,
+  Keyboard,
   Library,
+  Link2,
   ListMusic,
+  Moon,
   PlaySquare,
   Radio,
   Search,
   Settings,
+  Sparkles,
+  Sun,
 } from 'lucide-react';
 import type {
   Album,
@@ -87,6 +93,7 @@ import {
   makeOfflineTrackId,
 } from './utils/offlineDownloads';
 import {
+  buildSmartRadioQueue,
   createEmptyTasteProfile,
   loadTasteProfile,
   recordTasteSignal,
@@ -95,8 +102,13 @@ import {
   type TasteSignal,
 } from './utils/recommendationEngine';
 import { AddToPlaylistModal } from './components/AddToPlaylistModal';
+import { AIVibeDJModal } from './components/AIVibeDJModal';
+import { CommandPalette } from './components/CommandPalette';
 import { FullScreenPlayer } from './components/FullScreenPlayer';
+import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
+import { LandingPage } from './components/LandingPage';
 import { MiniPlayer } from './components/MiniPlayer';
+import { PlaylistImporterModal } from './components/PlaylistImporterModal';
 import { OfflineBanner, PWAInstallButton } from './components/PWAInstallButton';
 import { CuratedPlaylistView } from './components/views/CuratedPlaylistView';
 import { AlbumDetailView, ArtistDetailView } from './components/views/DetailViews';
@@ -121,21 +133,29 @@ const DEFAULT_SETTINGS: UserSettings = {
   sleepTimerMinutes: null,
 };
 
-function BrandLogo() {
+function BrandLogo({ isPlaying = false }: { isPlaying?: boolean }) {
   return (
     <div className="flex items-center gap-2.5">
-      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#8B5CF6] to-[#22D3EE] p-[1px]">
-        <div className="flex h-full w-full items-center justify-center rounded-[7px] bg-[#12121A]">
-          <div className="flex items-end gap-[2px]">
-            <span className="h-2.5 w-[2.5px] rounded-full bg-[#8B5CF6]" />
-            <span className="h-4 w-[2.5px] rounded-full bg-[#F4F4F7]" />
-            <span className="h-3 w-[2.5px] rounded-full bg-[#22D3EE]" />
-          </div>
+      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#6366F1] via-[#8B5CF6] to-[#06B6D4] shadow-md shadow-[#6366F1]/30">
+        <div className="flex h-4 items-end gap-[2.5px]">
+          <span className={`h-2.5 w-[2.5px] rounded-full bg-white/85 ${isPlaying ? 'animate-nexora-eq-1' : ''}`} />
+          <span className={`h-4 w-[2.5px] rounded-full bg-white ${isPlaying ? 'animate-nexora-eq-2' : ''}`} />
+          <span className={`h-3 w-[2.5px] rounded-full bg-cyan-200 ${isPlaying ? 'animate-nexora-eq-3' : ''}`} />
         </div>
       </div>
-      <span className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0">
-        NEXORA
-      </span>
+      <div className="flex flex-col">
+        <div className="flex items-baseline gap-1.5">
+          <span className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0">
+            NEXORA
+          </span>
+          <span className="rounded-md bg-gradient-to-r from-[#8B5CF6]/25 to-[#38BDF8]/25 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#38BDF8] ring-1 ring-[#8B5CF6]/30">
+            HD
+          </span>
+        </div>
+        <span className="text-[9px] font-medium tracking-wide text-[#64748B]">
+          Beyond Music. Beyond Sound.
+        </span>
+      </div>
     </div>
   );
 }
@@ -159,9 +179,61 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [route, setRoute] = useState<AppRoute>('home');
+  const [showLanding, setShowLanding] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.location.pathname === '/' || window.location.pathname === '';
+  });
+
+  const openApp = useCallback((targetRoute: AppRoute = 'home') => {
+    setRoute(targetRoute);
+    setShowLanding(false);
+    if (typeof window !== 'undefined' && window.location.pathname !== '/app') {
+      window.history.pushState({}, '', '/app');
+    }
+  }, []);
+
+  const openLanding = useCallback(() => {
+    setShowLanding(true);
+    if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+      window.history.pushState({}, '', '/');
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setShowLanding(window.location.pathname === '/' || window.location.pathname === '');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
   const [searchSeed, setSearchSeed] = useState('');
   const [searchLanguage, setSearchLanguage] = useState<LanguageFilterId>('all');
   const [playerExpanded, setPlayerExpanded] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [aiDjOpen, setAiDjOpen] = useState(false);
+  const [importerOpen, setImporterOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return window.localStorage.getItem('nexora_theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('theme-light', theme === 'light');
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'light' ? '#F4F6FB' : '#050509');
+    }
+    try {
+      window.localStorage.setItem('nexora_theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
 
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -322,6 +394,7 @@ export default function App() {
       }
 
       setActiveDownloads((prev) => ({ ...prev, [offlineId]: 0 }));
+      showToast(`Downloading "${track.title}" for offline playback…`);
       try {
         const saved = await downloadTrackForOffline(track, (progress) => {
           setActiveDownloads((prev) => ({
@@ -331,7 +404,7 @@ export default function App() {
         });
         setImportedTracks((prev) => [saved, ...prev.filter((t) => t.id !== saved.id)]);
         applyTasteSignal({ type: 'download', track });
-        showToast(`Saved "${track.title}" offline for instant playback.`);
+        showToast(`Saved "${track.title}" to Offline Vault (Downloads tab).`);
         return true;
       } catch (err) {
         showToast(
@@ -400,6 +473,23 @@ export default function App() {
     onTrackPlayed: handleTrackPlayed,
     onTrackComplete: handleTrackComplete,
     onEarlySkip: handleEarlySkip,
+    onQueueExhausted: async (lastTrack) => {
+      try {
+        const seed = lastTrack.artist?.split(',')[0]?.trim() || lastTrack.title;
+        const res = await fetch(
+          `/api/search?q=${encodeURIComponent(seed)}&filter=songs&provider=jiosaavn&limit=8`
+        );
+        if (!res.ok) return [];
+        const data = (await res.json()) as { tracks?: Track[] };
+        const candidates = (data.tracks ?? []).filter((t) => t.id !== lastTrack.id);
+        if (candidates.length > 0) {
+          showToast(`Autoplay: queued ${candidates.length} similar tracks`);
+        }
+        return candidates;
+      } catch {
+        return [];
+      }
+    },
     onEqChange: (enabled, preset, bands) => {
       persistSettings({
         ...settings,
@@ -851,6 +941,113 @@ export default function App() {
     }
   };
 
+  const handleSwitchToVideo = useCallback(
+    async (track: Track) => {
+      showToast(`Finding official music video for "${track.title}"…`);
+      try {
+        const params = new URLSearchParams({
+          title: track.title,
+          artist: track.artist || '',
+          target: 'video',
+        });
+        const res = await fetch(`/api/resolve-match?${params.toString()}`);
+        if (!res.ok) throw new Error('Video lookup failed');
+        const data = (await res.json()) as { found?: boolean; video?: Track | null; alternatives?: Track[] };
+        if (data.found && data.video) {
+          setPlayerExpanded(false);
+          handleOpenVideo(data.video, data.alternatives);
+        } else {
+          showToast('No official music video match found on YouTube.');
+        }
+      } catch {
+        showToast('Could not resolve YouTube video right now.');
+      }
+    },
+    [handleOpenVideo, showToast]
+  );
+
+  const handleStartTrackRadio = useCallback(
+    async (seedTrack: Track) => {
+      const localQueue = buildSmartRadioQueue(seedTrack, allLocalTracks, tasteProfile, 16);
+      engine.playTrack(seedTrack, localQueue);
+      showToast(`Started radio from "${seedTrack.title}"`);
+      try {
+        const res = await fetch(
+          `/api/search?q=${encodeURIComponent(seedTrack.artist || seedTrack.title)}&filter=songs&limit=14`
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as { tracks?: Track[] };
+        const remotePool = Array.isArray(data.tracks) ? data.tracks : [];
+        if (remotePool.length > 0) {
+          const merged = buildSmartRadioQueue(
+            seedTrack,
+            [...remotePool, ...allLocalTracks],
+            tasteProfile,
+            24
+          );
+          for (const t of merged) {
+            if (t.id !== seedTrack.id && !localQueue.some((q) => q.id === t.id)) {
+              engine.addToQueue(t);
+            }
+          }
+        }
+      } catch {
+        // Offline or network error: local smart radio queue is already playing
+      }
+    },
+    [allLocalTracks, engine, showToast, tasteProfile]
+  );
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((v) => !v);
+        return;
+      }
+
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      const isEditable =
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        (e.target as HTMLElement | null)?.isContentEditable;
+      if (isEditable || commandOpen || aiDjOpen) return;
+
+      if (e.key === '?') {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+      } else if (e.key === ' ' && engine.currentTrack) {
+        e.preventDefault();
+        void engine.togglePlay();
+      } else if (e.key === 'ArrowRight' && engine.currentTrack) {
+        e.preventDefault();
+        engine.seek(engine.currentTime + 5);
+      } else if (e.key === 'ArrowLeft' && engine.currentTrack) {
+        e.preventDefault();
+        engine.seek(engine.currentTime - 5);
+      } else if (e.key === 'ArrowUp' && engine.currentTrack) {
+        e.preventDefault();
+        engine.setVolume(engine.volume + 0.08);
+      } else if (e.key === 'ArrowDown' && engine.currentTrack) {
+        e.preventDefault();
+        engine.setVolume(engine.volume - 0.08);
+      } else if (e.key.toLowerCase() === 'm') {
+        engine.toggleMute();
+      } else if (e.key.toLowerCase() === 'n') {
+        engine.nextTrack();
+      } else if (e.key.toLowerCase() === 'p') {
+        engine.previousTrack();
+      } else if (e.key.toLowerCase() === 'l' && engine.currentTrack) {
+        handleToggleFavorite(engine.currentTrack);
+      } else if (e.key.toLowerCase() === 'f' && engine.currentTrack) {
+        setPlayerExpanded((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [aiDjOpen, commandOpen, engine, handleToggleFavorite]);
+
   const desktopNav: Array<{ id: AppRoute; label: string; icon: typeof Home }> = [
     { id: 'home', label: 'Home', icon: Home },
     { id: 'radio', label: 'FM Radio', icon: Radio },
@@ -870,6 +1067,23 @@ export default function App() {
     { id: 'video-player', label: 'Watch', icon: PlaySquare },
     { id: 'library', label: 'Library', icon: Library },
   ];
+
+  if (showLanding) {
+    return (
+      <LandingPage
+        theme={theme}
+        isSignedIn={Boolean(user)}
+        userName={user?.displayName}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        onLaunchApp={() => openApp('home')}
+        onExploreMusic={() => openApp('search')}
+        onOpenRadio={() => openApp('radio')}
+        onSignIn={() => {
+          void handleSignIn().then(() => openApp('home'));
+        }}
+      />
+    );
+  }
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[#0E0E13] text-[#F4F4F7]">
@@ -894,11 +1108,12 @@ export default function App() {
           <div className="space-y-7">
             <button
               type="button"
-              onClick={() => setRoute('home')}
+              onClick={openLanding}
               className="px-2 text-left"
-              aria-label="NEXORA MUSIC Home"
+              aria-label="NEXORA MUSIC Landing Page"
+              title="Back to Landing Page"
             >
-              <BrandLogo />
+              <BrandLogo isPlaying={engine.isPlaying} />
             </button>
 
             <nav className="space-y-1" aria-label="Primary navigation">
@@ -916,14 +1131,21 @@ export default function App() {
                       if (item.id === 'playlists') setSelectedPlaylist(null);
                       setRoute(item.id);
                     }}
-                    className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    className={`relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
                       active
-                        ? 'bg-[#1F1C30] text-white'
+                        ? 'text-white'
                         : 'text-[#9A9AB0] hover:bg-[#191924] hover:text-[#F4F4F7]'
                     }`}
                   >
-                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#22D3EE]' : ''}`} />
-                    <span className="flex-1 text-left">{item.label}</span>
+                    {active && (
+                      <motion.span
+                        layoutId="sidebar-active-pill"
+                        transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+                        className="pointer-events-none absolute inset-0 rounded-xl bg-gradient-to-r from-[#6366F1]/22 to-[#06B6D4]/12 ring-1 ring-[#6366F1]/35 shadow-sm"
+                      />
+                    )}
+                    <Icon strokeWidth={active ? 2.2 : 1.75} className={`relative z-10 h-4 w-4 shrink-0 ${active ? 'text-[#22D3EE]' : ''}`} />
+                    <span className="relative z-10 flex-1 text-left">{item.label}</span>
                     {item.id === 'downloads' && importedTracks.length > 0 && (
                       <span className="rounded-md bg-[#22D3EE]/15 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[#22D3EE]">
                         {importedTracks.length}
@@ -963,12 +1185,108 @@ export default function App() {
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           {/* Compact Mobile Header */}
           <header className="flex h-14 shrink-0 items-center justify-between border-b border-[#222231] bg-[#111118]/90 px-4 backdrop-blur-md md:hidden">
-            <BrandLogo />
-            <PWAInstallButton compact />
+            <BrandLogo isPlaying={engine.isPlaying} />
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+                aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#28283A] bg-[#171722] text-[#C7C7D6]"
+              >
+                {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className="h-4 w-4 text-[#8B5CF6]" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setCommandOpen(true)}
+                aria-label="Quick search"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#28283A] bg-[#171722] text-[#C7C7D6]"
+              >
+                <Search className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setImporterOpen(true)}
+                aria-label="Import Spotify or YouTube playlist"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#28283A] bg-[#171722] text-[#22D3EE]"
+              >
+                <Link2 className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setAiDjOpen(true)}
+                aria-label="AI Vibe DJ"
+                className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-[#8B5CF6] to-[#22D3EE] text-white"
+              >
+                <Sparkles className="h-4 w-4" />
+              </button>
+              <PWAInstallButton compact />
+            </div>
+          </header>
+
+          {/* Desktop Top Utility Bar */}
+          <header className="hidden h-14 shrink-0 items-center justify-between gap-4 border-b border-[#222231] bg-[#0F0F16]/90 px-8 backdrop-blur-md md:flex">
+            <button
+              type="button"
+              onClick={() => setCommandOpen(true)}
+              className="flex w-full max-w-md items-center justify-between gap-3 rounded-xl border border-[#272739] bg-[#161621] px-3.5 py-2 text-xs text-[#8C8CA3] transition-colors hover:border-[#8B5CF6]/50 hover:text-white"
+            >
+              <span className="flex items-center gap-2.5 truncate">
+                <Search className="h-3.5 w-3.5 text-[#8B5CF6]" />
+                <span>Quick search songs, singers, or jump anywhere…</span>
+              </span>
+              <kbd className="rounded-md border border-[#2E2E44] bg-[#0E0E14] px-1.5 py-0.5 font-mono text-[10px] text-[#22D3EE]">
+                Ctrl K
+              </kbd>
+            </button>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+                aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                title={theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#272739] bg-[#161621] text-[#9A9AB0] transition-colors hover:text-white"
+              >
+                {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className="h-4 w-4 text-[#8B5CF6]" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setImporterOpen(true)}
+                aria-label="Import Spotify or YouTube playlist"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#28283A] bg-[#171722] text-[#22D3EE]"
+              >
+                <Link2 className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setAiDjOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#8B5CF6] to-[#06B6D4] px-3.5 py-1.5 text-xs font-semibold text-white shadow-md shadow-[#8B5CF6]/20 transition-transform hover:scale-[1.02]"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>AI Vibe DJ</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShortcutsOpen(true)}
+                aria-label="Keyboard shortcuts"
+                title="Keyboard shortcuts (?)"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#272739] bg-[#161621] text-[#9A9AB0] transition-colors hover:text-white"
+              >
+                <Keyboard className="h-4 w-4" />
+              </button>
+            </div>
           </header>
 
           <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-8 sm:py-8">
-            <div className="mx-auto w-full max-w-6xl pb-6">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={route}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                className="mx-auto w-full max-w-6xl pb-6"
+              >
               {route === 'home' && (
                 <HomeView
                   tracks={allLocalTracks}
@@ -1023,6 +1341,7 @@ export default function App() {
                     engine.pauseAudio();
                     setRoute('video-player');
                   }}
+                  onOpenAIVibeDJ={() => setAiDjOpen(true)}
                   userName={user?.displayName ?? undefined}
                 />
               )}
@@ -1114,6 +1433,7 @@ export default function App() {
                     setRoute('playlists');
                   }}
                   onSearchSubmitted={(q) => applyTasteSignal({ type: 'search', query: q })}
+                  onStartRadio={(t) => void handleStartTrackRadio(t)}
                   getDownloadStatus={getDownloadStatus}
                   onDownloadTrack={(t) => void handleDownloadTrack(t)}
                 />
@@ -1214,8 +1534,13 @@ export default function App() {
                   onAddVideoToQueue={handleAddVideoToQueue}
                   onRemoveVideoFromQueue={handleRemoveVideoFromQueue}
                   onPauseBackgroundAudio={() => engine.pauseAudio()}
-                  onPlayAudioTrack={(t, q) => engine.playTrack(t, q)}
+                  onPlayAudioTrack={(t, q) => {
+                    engine.playTrack(t, q);
+                    setPlayerExpanded(true);
+                  }}
                   onOpenRadio={() => setRoute('radio')}
+                  onDownloadTrack={(t) => void handleDownloadTrack(t)}
+                  getDownloadStatus={getDownloadStatus}
                 />
               )}
 
@@ -1234,6 +1559,8 @@ export default function App() {
                   devices={devices}
                   currentDeviceId={deviceId}
                   activeEqStatus={engine.activeEqStatus}
+                  theme={theme}
+                  onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
                   onSignIn={() => void handleSignIn()}
                   onSignOut={() => void handleSignOut()}
                   onUpdateSettings={(patch) => persistSettings({ ...settings, ...patch })}
@@ -1249,7 +1576,8 @@ export default function App() {
                   onDeleteAccountData={() => void handleDeleteAccountData()}
                 />
               )}
-            </div>
+              </motion.div>
+            </AnimatePresence>
           </main>
         </div>
       </div>
@@ -1288,10 +1616,10 @@ export default function App() {
         onExpand={() => setPlayerExpanded(true)}
       />
 
-      {/* Mobile Bottom Navigation */}
+      {/* Floating Liquid Glass Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile navigation"
-        className="grid shrink-0 grid-cols-5 border-t border-[#222231] bg-[#111118]/95 pb-safe backdrop-blur-md md:hidden"
+        className="liquid-glass mx-2 mb-2 grid shrink-0 grid-cols-5 rounded-2xl pb-safe md:hidden"
       >
         {mobileNav.map((item) => {
           const Icon = item.icon;
@@ -1301,12 +1629,19 @@ export default function App() {
               key={item.id}
               type="button"
               onClick={() => setRoute(item.id)}
-              className={`flex min-h-[52px] flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors ${
-                active ? 'text-[#22D3EE]' : 'text-[#8C8CA3]'
+              className={`relative flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-2xl text-[10px] font-medium transition-colors ${
+                active ? 'text-[#38BDF8]' : 'text-[#8C8CA3]'
               }`}
             >
-              <Icon className="h-[20px] w-[20px]" />
-              <span>{item.label}</span>
+              {active && (
+                <motion.span
+                  layoutId="mobile-nav-pill"
+                  transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+                  className="pointer-events-none absolute inset-1.5 rounded-xl bg-gradient-to-br from-[#8B5CF6]/20 to-[#38BDF8]/15 ring-1 ring-[#38BDF8]/30"
+                />
+              )}
+              <Icon strokeWidth={active ? 2.2 : 1.75} className="relative z-10 h-[20px] w-[20px]" />
+              <span className="relative z-10">{item.label}</span>
             </button>
           );
         })}
@@ -1329,12 +1664,20 @@ export default function App() {
         downloadStatus={
           engine.currentTrack ? getDownloadStatus(engine.currentTrack).status : 'idle'
         }
+        downloadPercent={
+          engine.currentTrack ? getDownloadStatus(engine.currentTrack).percent : undefined
+        }
         onDownload={() => engine.currentTrack && void handleDownloadTrack(engine.currentTrack)}
         eqEnabled={engine.eqEnabled}
         eqPreset={engine.eqPreset}
         eqBands={engine.eqBands}
         activeEqStatus={engine.activeEqStatus}
         sleepSecondsLeft={engine.sleepSecondsLeft}
+        sleepOnTrackEnd={engine.sleepOnTrackEnd}
+        dspMode={engine.dspMode}
+        ambientMode={engine.ambientMode}
+        autoPlayEnabled={engine.autoPlayEnabled}
+        getFrequencyData={engine.getFrequencyData}
         onTogglePlay={() => void engine.togglePlay()}
         onPrev={engine.previousTrack}
         onNext={engine.nextTrack}
@@ -1344,7 +1687,14 @@ export default function App() {
         onToggleFavorite={() => engine.currentTrack && handleToggleFavorite(engine.currentTrack)}
         onSpeedChange={engine.setPlaybackSpeed}
         onSleepTimer={engine.setSleepTimer}
+        onSleepOnTrackEnd={engine.setSleepOnTrackEnd}
+        onDspModeChange={engine.setDspMode}
+        onAmbientModeChange={engine.setAmbientMode}
+        onToggleAutoPlay={engine.setAutoPlayEnabled}
+        onStartRadio={(t) => void handleStartTrackRadio(t)}
+        onSwitchToVideo={(t) => void handleSwitchToVideo(t)}
         onPlayQueueItem={(t) => engine.playTrack(t, engine.queue)}
+        onMoveQueueItem={engine.moveQueueItem}
         onRemoveQueueItem={engine.removeFromQueue}
         onClearQueue={engine.clearQueue}
         onToggleEq={engine.setEqEnabled}
@@ -1362,6 +1712,59 @@ export default function App() {
           const pl = handleCreatePlaylist(name, '');
           handleAddTrackToPlaylist(pl.id, track);
         }}
+      />
+
+      {/* Global Command Palette (Ctrl+K) */}
+      <CommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        localTracks={allLocalTracks}
+        onPlayTrack={(t, q) => engine.playTrack(t, q)}
+        onSearchQuery={(q, lang) => {
+          setSearchSeed(q);
+          setSearchLanguage(lang ?? 'all');
+          setRoute('search');
+        }}
+        onNavigate={(r) => setRoute(r)}
+        onOpenAIVibeDJ={() => setAiDjOpen(true)}
+      />
+
+      {/* AI Vibe DJ Modal */}
+      <AIVibeDJModal
+        open={aiDjOpen}
+        onClose={() => setAiDjOpen(false)}
+        onPlayMix={(tracks, title) => {
+          if (tracks.length > 0) {
+            engine.playTrack(tracks[0], tracks);
+            showToast(`Playing AI Vibe Mix: "${title}"`);
+          }
+        }}
+      />
+
+      {/* Keyboard Shortcuts Modal */}
+      <KeyboardShortcutsModal
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+      />
+
+      {/* Spotify & YouTube Playlist Importer Modal */}
+      <PlaylistImporterModal
+        open={importerOpen}
+        onClose={() => setImporterOpen(false)}
+        onPlayTracks={(tracks, name) => {
+          if (tracks.length > 0) {
+            engine.playTrack(tracks[0], tracks);
+            showToast(`Playing "${name}" (${tracks.length} tracks)`);
+          }
+        }}
+        onSaveAsPlaylist={(name, tracks) => {
+          const pl = handleCreatePlaylist(name, 'Imported via NEXORA Playlist Importer');
+          for (const t of tracks) {
+            handleAddTrackToPlaylist(pl.id, t);
+          }
+          showToast(`Saved "${name}" (${tracks.length} tracks) to Playlists.`);
+        }}
+        onDownloadAll={(tracks) => void handleDownloadAll(tracks)}
       />
 
       {/* Subtle Toast */}

@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  CheckCircle2,
+  Download,
   ExternalLink,
+  Headphones,
   ListPlus,
+  Loader2,
   Play,
   Plus,
   Radio,
@@ -14,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { ProviderSearchResponse, Track } from '../../types/music';
 import { buildSafeYouTubeEmbedUrl, formatDuration, validateYouTubeVideoId } from '../../utils/audioLogic';
+import { canDownloadTrackOffline } from '../../utils/offlineDownloads';
 import { Artwork } from '../Artwork';
 
 interface VideoPlayerViewProps {
@@ -25,6 +30,8 @@ interface VideoPlayerViewProps {
   onPauseBackgroundAudio: () => void;
   onPlayAudioTrack: (track: Track, queue?: Track[]) => void;
   onOpenRadio: () => void;
+  onDownloadTrack?: (track: Track) => void;
+  getDownloadStatus?: (track: Track) => { status: 'idle' | 'downloading' | 'downloaded'; percent?: number };
 }
 
 declare global {
@@ -99,13 +106,17 @@ export function VideoPlayerView({
   onPauseBackgroundAudio,
   onPlayAudioTrack,
   onOpenRadio,
+  onDownloadTrack,
+  getDownloadStatus,
 }: VideoPlayerViewProps) {
   const [input, setInput] = useState('');
   const [searchBusy, setSearchBusy] = useState(false);
+  const [audioResolveBusy, setAudioResolveBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ytWarning, setYtWarning] = useState<string | null>(null);
   const [ytResults, setYtResults] = useState<Track[]>([]);
   const [audioMatches, setAudioMatches] = useState<Track[]>([]);
+  const [resolvedAudio, setResolvedAudio] = useState<Track[]>([]);
   const [autoNext, setAutoNext] = useState(true);
   const [iframeApiReady, setIframeApiReady] = useState(Boolean(window.YT?.Player));
   const [useFallbackIframe, setUseFallbackIframe] = useState(false);
@@ -123,6 +134,36 @@ export function VideoPlayerView({
   const activeId = video?.sourceProvider === 'youtube' ? video.sourceId : null;
   const fallbackEmbedUrl = activeId ? buildSafeYouTubeEmbedUrl(activeId) : null;
   const currentIdx = activeId ? videoQueue.findIndex((v) => v.sourceId === activeId) : -1;
+
+  // Auto-resolve authorized audio match for the active video so Song/Audio switching & offline save are instant
+  useEffect(() => {
+    if (!video?.title) {
+      setResolvedAudio([]);
+      return;
+    }
+    let active = true;
+    setAudioResolveBusy(true);
+    const params = new URLSearchParams({
+      title: video.title,
+      artist: video.artist || '',
+      target: 'audio',
+    });
+    fetch(`/api/resolve-match?${params.toString()}`)
+      .then((res) => (res.ok ? res.json() : { alternatives: [] }))
+      .then((data: { alternatives?: Track[] }) => {
+        if (!active) return;
+        setResolvedAudio(Array.isArray(data.alternatives) ? data.alternatives : []);
+      })
+      .catch(() => {
+        if (active) setResolvedAudio([]);
+      })
+      .finally(() => {
+        if (active) setAudioResolveBusy(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [video?.id, video?.title, video?.artist]);
 
   // Load official YouTube IFrame Player API once for compliant Up Next auto-advance
   useEffect(() => {
@@ -365,6 +406,69 @@ export function VideoPlayerView({
                   <p className="mt-0.5 truncate text-xs text-[#9A9AB0]">
                     {video?.artist || 'Official YouTube Embedded Player'} · Visible foreground playback only
                   </p>
+                </div>
+
+                {/* YT Music-Style Song / Video Switcher + Offline Download */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex rounded-xl border border-[#2B2B40] bg-[#101017] p-0.5 text-xs">
+                    <button
+                      type="button"
+                      disabled={audioResolveBusy || resolvedAudio.length === 0}
+                      onClick={() => {
+                        if (resolvedAudio[0]) {
+                          onPlayAudioTrack(resolvedAudio[0], resolvedAudio);
+                        }
+                      }}
+                      title={
+                        resolvedAudio.length > 0
+                          ? `Switch to Audio Mode (${resolvedAudio[0].title})`
+                          : 'Searching authorized audio match...'
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium text-[#C7C7D6] transition-colors hover:bg-[#1D1D2C] hover:text-white disabled:opacity-45"
+                    >
+                      {audioResolveBusy ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#22D3EE]" />
+                      ) : (
+                        <Headphones className="h-3.5 w-3.5 text-[#22D3EE]" />
+                      )}
+                      <span>Audio</span>
+                    </button>
+                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#8B5CF6] px-3 py-1.5 font-semibold text-white">
+                      <Video className="h-3.5 w-3.5" />
+                      <span>Video</span>
+                    </span>
+                  </div>
+
+                  {resolvedAudio[0] && onDownloadTrack && canDownloadTrackOffline(resolvedAudio[0]) && (() => {
+                    const dl = getDownloadStatus?.(resolvedAudio[0]);
+                    return (
+                      <button
+                        type="button"
+                        disabled={dl?.status === 'downloading'}
+                        onClick={() => onDownloadTrack(resolvedAudio[0])}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
+                          dl?.status === 'downloaded'
+                            ? 'border-[#22D3EE]/40 bg-[#0D2129] text-[#22D3EE]'
+                            : 'border-[#2C2C3E] bg-[#181824] text-[#E4E4F0] hover:border-[#22D3EE]/60 hover:text-white'
+                        }`}
+                      >
+                        {dl?.status === 'downloaded' ? (
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        ) : dl?.status === 'downloading' ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Download className="h-3.5 w-3.5 text-[#22D3EE]" />
+                        )}
+                        <span>
+                          {dl?.status === 'downloaded'
+                            ? 'Saved Offline'
+                            : dl?.status === 'downloading'
+                            ? 'Downloading…'
+                            : 'Download Audio'}
+                        </span>
+                      </button>
+                    );
+                  })()}
                 </div>
 
                 <div className="flex shrink-0 items-center gap-2">

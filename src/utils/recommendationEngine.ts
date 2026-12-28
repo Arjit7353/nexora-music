@@ -343,6 +343,7 @@ export function scoreTrackForProfile(
     (kw) => genreKey.includes(kw) || titleLower.includes(kw)
   );
   const timeBoost = matchesTime ? 1.1 : 0;
+  const officialCatalogBoost = track.sourceProvider === 'jiosaavn' ? 2.6 : 0;
 
   const total = Number(
     (
@@ -353,7 +354,8 @@ export function scoreTrackForProfile(
       completionBoost +
       downloadBoost +
       queryScore +
-      timeBoost -
+      timeBoost +
+      officialCatalogBoost -
       skipPenalty
     ).toFixed(2)
   );
@@ -392,11 +394,21 @@ export function rankTracksForYou(
   hourOfDay?: number
 ): RecommendedTrack[] {
   const seenIds = new Set<string>();
+  const seenTitles = new Set<string>();
   const scored: RecommendedTrack[] = [];
 
   for (const track of candidates) {
     if (seenIds.has(track.id)) continue;
     seenIds.add(track.id);
+    const normTitle = track.title
+      .toLowerCase()
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/\[[^\]]*\]/g, ' ')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (normTitle && seenTitles.has(normTitle)) continue;
+    if (normTitle) seenTitles.add(normTitle);
     const { score, reason } = scoreTrackForProfile(track, profile, hourOfDay);
     scored.push({ track, score, reason });
   }

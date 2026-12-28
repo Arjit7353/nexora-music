@@ -1,6 +1,7 @@
 export type SourceProviderId =
   | 'local'
   | 'radio'
+  | 'jiosaavn'
   | 'audius'
   | 'archive'
   | 'jamendo'

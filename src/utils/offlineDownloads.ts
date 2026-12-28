@@ -9,6 +9,14 @@ export function canDownloadTrackOffline(track: Track): boolean {
   if (track.sourceProvider === 'audius' && /^[a-zA-Z0-9]{1,32}$/.test(track.sourceId)) {
     return true;
   }
+  if (track.sourceProvider === 'jiosaavn' && track.playbackUrl?.startsWith('https://')) {
+    try {
+      const host = new URL(track.playbackUrl).hostname.toLowerCase();
+      return host === 'saavncdn.com' || host.endsWith('.saavncdn.com');
+    } catch {
+      return false;
+    }
+  }
   if (track.sourceProvider === 'archive' && track.playbackUrl?.startsWith('https://')) {
     try {
       const host = new URL(track.playbackUrl).hostname.toLowerCase();
@@ -27,7 +35,7 @@ export function buildDownloadEndpointUrl(track: Track): string | null {
     sourceId: track.sourceId,
     title: `${track.artist} - ${track.title}`.slice(0, 80),
   });
-  if (track.sourceProvider === 'archive' && track.playbackUrl) {
+  if ((track.sourceProvider === 'archive' || track.sourceProvider === 'jiosaavn') && track.playbackUrl) {
     params.set('url', track.playbackUrl);
   }
   return `/api/media/download?${params.toString()}`;

@@ -75,10 +75,33 @@ export function MiniPlayer({
   return (
     <div
       data-testid="mini-player"
-      className="relative z-30 border-t border-[#29293D] bg-[#12121B]/95 backdrop-blur-xl shadow-2xl shadow-black/60"
+      className="liquid-glass relative z-30 mx-2 mb-2 overflow-hidden rounded-2xl sm:mx-4 sm:mb-2.5"
     >
-      {/* Subtle hairline top progress / buffering indicator */}
-      <div className="h-[2.5px] w-full overflow-hidden bg-[#222232]">
+      {/* Subtle dynamic artwork aura glow */}
+      {track.artworkUrl && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.14] blur-2xl"
+          style={{ backgroundImage: `url(${track.artworkUrl})` }}
+        />
+      )}
+      {/* Interactive hairline top progress / buffering indicator */}
+      <div
+        role={!isLive && duration > 0 ? 'slider' : undefined}
+        aria-label={!isLive && duration > 0 ? 'Seek track progress' : undefined}
+        aria-valuemin={0}
+        aria-valuemax={duration || 100}
+        aria-valuenow={Math.round(currentTime)}
+        onClick={(e) => {
+          if (isLive || duration <= 0) return;
+          const rect = e.currentTarget.getBoundingClientRect();
+          const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+          onSeek(ratio * duration);
+        }}
+        className={`group h-[3px] w-full overflow-hidden bg-[#222232] transition-all ${
+          !isLive && duration > 0 ? 'cursor-pointer hover:h-[5px]' : ''
+        }`}
+      >
         <div
           className={`h-full bg-gradient-to-r from-[#8B5CF6] to-[#22D3EE] transition-[width] duration-150 ${
             isBuffering || (isLive && isPlaying) ? 'animate-pulse' : ''
@@ -107,8 +130,15 @@ export function MiniPlayer({
             onClick={onExpand}
             className="min-w-0 flex-1 text-left"
           >
-            <div className="truncate text-sm font-medium text-[#F4F4F7]">
-              {track.title}
+            <div className="flex items-center gap-2 truncate text-sm font-medium text-[#F4F4F7]">
+              <span className="truncate">{track.title}</span>
+              {isPlaying && (
+                <span className="inline-flex h-3 shrink-0 items-end gap-[2px]" aria-hidden="true">
+                  <span className="h-2 w-[2px] rounded-full bg-[#8B5CF6] animate-nexora-eq-1" />
+                  <span className="h-3 w-[2px] rounded-full bg-[#38BDF8] animate-nexora-eq-2" />
+                  <span className="h-1.5 w-[2px] rounded-full bg-[#A855F7] animate-nexora-eq-3" />
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-1.5 truncate text-xs text-[#9A9AB0]">
               <span className="truncate">{track.artist}</span>

@@ -27,10 +27,10 @@ import type {
 } from '../../types/music';
 import { getGreetingByHour } from '../../utils/audioLogic';
 import {
-  getSingerInitials,
   getSingersForLanguage,
   LANGUAGE_OPTIONS,
 } from '../../utils/languageCatalog';
+import { SingerAvatar, useSingerAvatars } from '../SingerAvatar';
 import { canDownloadTrackOffline } from '../../utils/offlineDownloads';
 import {
   buildPersonalizedSeedQuery,
@@ -42,6 +42,7 @@ import {
 } from '../../utils/recommendationEngine';
 import { GENRE_SHELVES } from '../../utils/starterCatalog';
 import { Artwork } from '../Artwork';
+import { TiltCard } from '../TiltCard';
 import { TrackRow } from '../TrackRow';
 
 interface HomeViewProps {
@@ -72,10 +73,11 @@ interface HomeViewProps {
   onOpenImport: () => void;
   onOpenRadio: () => void;
   onOpenVideos: () => void;
+  onOpenAIVibeDJ?: () => void;
   userName?: string;
 }
 
-const FEED_CACHE_PREFIX = 'nexora_feed_swr_v2_';
+const FEED_CACHE_PREFIX = 'nexora_feed_swr_v3_';
 
 function readCachedFeed(language: LanguageFilterId, mood: MoodFilterId): HomeDiscoverFeed | null {
   try {
@@ -115,30 +117,32 @@ function PlaylistShelfCard({
 }) {
   const plays = formatPlays(playlist.playCount);
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="group flex flex-col rounded-2xl border border-[#232333] bg-[#15151D] p-3 text-left transition-all hover:border-[#393954] hover:bg-[#1B1B27]"
-    >
-      <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-[#101016]">
-        <Artwork
-          src={playlist.artworkUrl}
-          alt={playlist.title}
-          className="h-full w-full transition-transform duration-300 group-hover:scale-[1.04]"
-          rounded="rounded-xl"
-        />
-        <span className="pointer-events-none absolute bottom-2.5 right-2.5 flex h-10 w-10 translate-y-1 items-center justify-center rounded-full bg-[#8B5CF6] text-white opacity-0 shadow-lg shadow-black/60 transition-all group-hover:translate-y-0 group-hover:opacity-100">
-          <Play className="h-4 w-4 fill-white translate-x-[1px]" />
-        </span>
-      </div>
-      <div className="mt-3 line-clamp-1 text-sm font-medium text-[#F4F4F7] group-hover:text-white">
-        {playlist.title}
-      </div>
-      <div className="mt-0.5 line-clamp-1 text-xs text-[#9A9AB0]">
-        {playlist.creator}
-        {plays ? ` · ${plays}` : playlist.trackCount ? ` · ${playlist.trackCount} songs` : ''}
-      </div>
-    </button>
+    <TiltCard maxTilt={6} className="rounded-2xl">
+      <button
+        type="button"
+        onClick={onOpen}
+        className="group flex w-full flex-col rounded-2xl border border-[#232333] bg-[#15151D] p-3 text-left transition-all hover:border-[#6366F1]/50 hover:bg-[#1B1B27]"
+      >
+        <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-[#101016]">
+          <Artwork
+            src={playlist.artworkUrl}
+            alt={playlist.title}
+            className="h-full w-full transition-transform duration-300 group-hover:scale-[1.04]"
+            rounded="rounded-xl"
+          />
+          <span className="pointer-events-none absolute bottom-2.5 right-2.5 flex h-10 w-10 translate-y-1 items-center justify-center rounded-full bg-gradient-to-br from-[#6366F1] to-[#06B6D4] text-white opacity-0 shadow-lg shadow-black/60 transition-all group-hover:translate-y-0 group-hover:opacity-100">
+            <Play className="h-4 w-4 fill-white translate-x-[1px]" />
+          </span>
+        </div>
+        <div className="mt-3 line-clamp-1 text-sm font-medium text-[#F4F4F7] group-hover:text-white">
+          {playlist.title}
+        </div>
+        <div className="mt-0.5 line-clamp-1 text-xs text-[#9A9AB0]">
+          {playlist.creator}
+          {plays ? ` · ${plays}` : playlist.trackCount ? ` · ${playlist.trackCount} songs` : ''}
+        </div>
+      </button>
+    </TiltCard>
   );
 }
 
@@ -197,14 +201,14 @@ function SongCarouselShelf({
                 canDownloadTrackOffline(track))
           );
           return (
-            <div
-              key={track.id}
-              className={`group flex flex-col rounded-2xl border p-2.5 transition-all ${
-                active
-                  ? 'border-[#8B5CF6]/60 bg-[#1F1936]'
-                  : 'border-[#232333] bg-[#15151D] hover:border-[#393954] hover:bg-[#1B1B27]'
-              }`}
-            >
+            <TiltCard key={track.id} maxTilt={5} className="rounded-2xl">
+              <div
+                className={`group flex h-full flex-col rounded-2xl border p-2.5 transition-all ${
+                  active
+                    ? 'border-[#8B5CF6]/70 bg-[#1F1936] shadow-lg shadow-[#8B5CF6]/15'
+                    : 'border-[#232333] bg-[#15151D] hover:border-[#8B5CF6]/45 hover:bg-[#1B1B27]'
+                }`}
+              >
               <button
                 type="button"
                 onClick={() => onPlayTrack(track, tracks)}
@@ -274,7 +278,8 @@ function SongCarouselShelf({
                   </button>
                 </div>
               </div>
-            </div>
+              </div>
+            </TiltCard>
           );
         })}
       </div>
@@ -310,6 +315,7 @@ export function HomeView({
   onOpenImport,
   onOpenRadio,
   onOpenVideos,
+  onOpenAIVibeDJ,
   userName,
 }: HomeViewProps) {
   const greeting = getGreetingByHour(new Date().getHours());
@@ -384,6 +390,7 @@ export function HomeView({
     () => getSingersForLanguage(selectedLanguage, 12),
     [selectedLanguage]
   );
+  const singerAvatars = useSingerAvatars(languageSingers.map((s) => s.name));
 
   const quickPickItems = useMemo(() => {
     const langPool =
@@ -409,10 +416,9 @@ export function HomeView({
       ...(feed?.bhojpuriPicks?.slice(0, 3) ?? []),
       ...(feed?.quickPicks ?? []),
       ...(feed?.indiaPicks?.slice(0, 4) ?? []),
-      ...savedOfflineTracks.slice(0, 4),
     ];
     return rankTracksForYou(pool, tasteProfile, 12, 2);
-  }, [feed, savedOfflineTracks, selectedLanguage, selectedMood, tasteProfile]);
+  }, [feed, selectedLanguage, selectedMood, tasteProfile]);
 
   const quickPickQueue = useMemo(() => quickPickItems.map((i) => i.track), [quickPickItems]);
 
@@ -483,6 +489,16 @@ export function HomeView({
             </h1>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {onOpenAIVibeDJ && (
+              <button
+                type="button"
+                onClick={onOpenAIVibeDJ}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#8B5CF6] to-[#06B6D4] px-3.5 py-2 text-xs font-semibold text-white shadow-md shadow-[#8B5CF6]/25 transition-transform hover:scale-[1.02] whitespace-nowrap shrink-0"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                AI Vibe DJ
+              </button>
+            )}
             {onOpenDownloads && (
               <button
                 type="button"
@@ -711,11 +727,12 @@ export function HomeView({
               onClick={() => triggerSearch(singer.query, singer.language)}
               className="group flex w-[92px] shrink-0 flex-col items-center gap-2 text-center"
             >
-              <div
-                className={`flex h-20 w-20 items-center justify-center rounded-full border border-white/10 bg-gradient-to-br ${singer.gradient} text-base font-bold text-white shadow-xl transition-transform group-hover:scale-105 group-hover:border-[#22D3EE]/70`}
-              >
-                {getSingerInitials(singer.name)}
-              </div>
+              <SingerAvatar
+                name={singer.name}
+                imageUrl={singerAvatars[singer.name]}
+                gradient={singer.gradient}
+                sizeClass="h-20 w-20"
+              />
               <div className="w-full">
                 <div className="truncate text-xs font-medium text-[#F4F4F7] group-hover:text-[#22D3EE]">
                   {singer.name}
