@@ -1,0 +1,165 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Non-PII profile information for a Nexora Music listener.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Private PII isolated from public user documents.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "updatedAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Synchronized playback and equalizer preferences.",
+      "type": "object",
+      "properties": {
+        "audioQuality": { "type": "string", "enum": ["auto", "high", "standard"] },
+        "playbackSpeed": { "type": "number" },
+        "equalizerEnabled": { "type": "boolean" },
+        "equalizerPreset": { "type": "string", "enum": ["flat", "bass-boost", "pop", "rock", "classical", "jazz", "vocal", "custom"] },
+        "equalizerBands": { "type": "array" },
+        "crossfadeSeconds": { "type": "number" },
+        "privacyAnalyticsOptOut": { "type": "boolean" },
+        "resumeOnStartup": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["audioQuality", "playbackSpeed", "equalizerEnabled", "equalizerPreset", "equalizerBands", "crossfadeSeconds", "privacyAnalyticsOptOut", "resumeOnStartup", "updatedAt"]
+    },
+    "Playlist": {
+      "title": "Playlist",
+      "description": "User-owned playlist metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 400 },
+        "artworkUrl": { "type": "string", "maxLength": 500 },
+        "trackCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "description", "trackCount", "createdAt", "updatedAt"]
+    },
+    "PlaylistTrack": {
+      "title": "PlaylistTrack",
+      "description": "Normalized track reference inside a playlist subcollection.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playlistId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trackId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "artist": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "album": { "type": "string", "maxLength": 140 },
+        "artworkUrl": { "type": "string", "maxLength": 500 },
+        "duration": { "type": "number" },
+        "sourceProvider": { "type": "string", "enum": ["local", "radio", "audius", "archive", "jamendo", "youtube", "licensed", "future"] },
+        "sourceId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "mediaKind": { "type": "string", "enum": ["audio", "video"] },
+        "position": { "type": "number" },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "playlistId", "trackId", "title", "artist", "album", "duration", "sourceProvider", "sourceId", "mediaKind", "position", "addedAt"]
+    },
+    "Favorite": {
+      "title": "Favorite",
+      "description": "User favorited track metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trackId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "artist": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "album": { "type": "string", "maxLength": 140 },
+        "artworkUrl": { "type": "string", "maxLength": 500 },
+        "duration": { "type": "number" },
+        "sourceProvider": { "type": "string", "enum": ["local", "radio", "audius", "archive", "jamendo", "youtube", "licensed", "future"] },
+        "sourceId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "mediaKind": { "type": "string", "enum": ["audio", "video"] },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "trackId", "title", "artist", "album", "duration", "sourceProvider", "sourceId", "mediaKind", "addedAt"]
+    },
+    "PlaybackHistory": {
+      "title": "PlaybackHistory",
+      "description": "Recently played track metadata for cross-device sync.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trackId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "artist": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "album": { "type": "string", "maxLength": 140 },
+        "artworkUrl": { "type": "string", "maxLength": 500 },
+        "duration": { "type": "number" },
+        "sourceProvider": { "type": "string", "enum": ["local", "radio", "audius", "archive", "jamendo", "youtube", "licensed", "future"] },
+        "sourceId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "mediaKind": { "type": "string", "enum": ["audio", "video"] },
+        "playedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "trackId", "title", "artist", "album", "duration", "sourceProvider", "sourceId", "mediaKind", "playedAt"]
+    },
+    "Device": {
+      "title": "Device",
+      "description": "Registered listener device for session management.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "platform": { "type": "string", "enum": ["web", "pwa", "android", "windows"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "lastActiveAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "platform", "createdAt", "lastActiveAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-scoped listener profile without PII."
+    },
+    "/users/{userId}/private/info": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated PII document storing verified account email."
+    },
+    "/users/{userId}/private/settings": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Synchronized playback and equalizer preferences."
+    },
+    "/users/{userId}/playlists/{playlistId}": {
+      "schema": { "$ref": "#/entities/Playlist" },
+      "description": "User-created playlists."
+    },
+    "/users/{userId}/playlists/{playlistId}/tracks/{entryId}": {
+      "schema": { "$ref": "#/entities/PlaylistTrack" },
+      "description": "Tracks belonging to a parent playlist."
+    },
+    "/users/{userId}/favorites/{favoriteId}": {
+      "schema": { "$ref": "#/entities/Favorite" },
+      "description": "User's favorite tracks."
+    },
+    "/users/{userId}/history/{historyId}": {
+      "schema": { "$ref": "#/entities/PlaybackHistory" },
+      "description": "Recently played track history."
+    },
+    "/users/{userId}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/Device" },
+      "description": "Listener's connected devices."
+    }
+  }
+}

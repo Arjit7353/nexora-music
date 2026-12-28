@@ -1,0 +1,6 @@
+{
+  "name": "NEXORA MUSIC",
+  "description": "A premium, ad-free, cross-platform music discovery and playback ecosystem featuring local offline playback, legal streaming provider adapters, Web Audio equalizer, YouTube embedded video playback, and Firebase cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
