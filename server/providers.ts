@@ -7,6 +7,13 @@ import type {
   SourceProviderId,
   Track,
 } from '../src/types/music.ts';
+import {
+  computeSearchRelevance,
+  expandSearchVariants,
+  foldIndicSpelling,
+  isLikelyNonMusicItem,
+  matchesArtistQuery,
+} from '../src/utils/languageCatalog.ts';
 
 export interface MusicProviderAdapter {
   getInfo(): ProviderInfo;
@@ -493,15 +500,11 @@ export class AudiusProvider implements MusicProviderAdapter {
     return this.filterRawTracks(payload.data).map((t) => this.mapTrack(t));
   }
 
-  async search(query: string, filter: SearchFilter, limit: number) {
-    if (filter === 'videos' || filter === 'playlists') {
-      return { tracks: [], videos: [], artists: [], albums: [] };
-    }
-
+  private async searchSingleVariant(query: string, limit: number): Promise<AudiusRawTrack[]> {
     const endpoint = new URL('https://api.audius.co/v1/tracks/search');
     endpoint.searchParams.set('query', query);
     endpoint.searchParams.set('app_name', this.appName);
-    endpoint.searchParams.set('limit', String(Math.min(Math.max(limit, 1), 20)));
+    endpoint.searchParams.set('limit', String(Math.min(Math.max(limit, 1), 25)));
 
     const res = await fetch(endpoint.toString(), {
       headers: { Accept: 'application/json' },
@@ -512,22 +515,69 @@ export class AudiusProvider implements MusicProviderAdapter {
     }
 
     const payload = (await res.json()) as { data?: AudiusRawTrack[] };
-    const items = this.filterRawTracks(payload.data);
-    const tracks: Track[] = items.map((item) => this.mapTrack(item));
+    return this.filterRawTracks(payload.data);
+  }
+
+  async search(query: string, filter: SearchFilter, limit: number) {
+    if (filter === 'videos' || filter === 'playlists') {
+      return { tracks: [], videos: [], artists: [], albums: [] };
+    }
+
+    const variants = expandSearchVariants(query, 3);
+    const settled = await Promise.allSettled(
+      variants.map((variant) => this.searchSingleVariant(variant, Math.max(limit, 20)))
+    );
+
+    const hasFulfilled = settled.some((r) => r.status === 'fulfilled');
+    if (!hasFulfilled) {
+      const firstErr = settled.find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined;
+      throw firstErr?.reason instanceof Error
+        ? firstErr.reason
+        : new Error('Audius API is temporarily unavailable.');
+    }
+
+    const seenIds = new Set<string>();
+    const items: AudiusRawTrack[] = [];
+    for (const r of settled) {
+      if (r.status !== 'fulfilled') continue;
+      for (const item of r.value) {
+        if (!item.id || seenIds.has(item.id)) continue;
+        seenIds.add(item.id);
+        items.push(item);
+      }
+    }
+
+    const allMapped = items.map((item) => this.mapTrack(item));
+    const scoredTracks = allMapped
+      .map((track) => ({ track, score: computeSearchRelevance(track, query) }))
+      .filter((entry) => entry.score > 0)
+      .sort((a, b) => b.score - a.score);
+
+    const tracks: Track[] = scoredTracks.slice(0, Math.min(Math.max(limit, 1), 25)).map((e) => e.track);
+    const matchedArtistNames = new Set(tracks.map((t) => t.artist.toLowerCase()));
 
     const artistMap = new Map<string, Artist>();
     for (const item of items) {
       const userId = item.user?.id;
-      if (!userId || artistMap.has(userId)) continue;
+      const artistName = item.user?.name || item.user?.handle || '';
+      if (!userId || !artistName || artistMap.has(userId)) continue;
+      const genre = item.genre || 'Independent';
+      // Only expose singers who actually match the query or have a relevant track in results
+      if (
+        !matchesArtistQuery(artistName, genre, query) &&
+        !matchedArtistNames.has(artistName.toLowerCase())
+      ) {
+        continue;
+      }
       artistMap.set(userId, {
         id: `audius_artist_${userId}`,
-        name: item.user?.name || item.user?.handle || 'Audius Artist',
+        name: artistName,
         artworkUrl: safeAudiusArtwork(
           item.user?.profile_picture?.['480x480'] ||
             item.user?.profile_picture?.['150x150'] ||
             item.artwork?.['480x480']
         ),
-        genre: item.genre || 'Independent',
+        genre,
         bio: item.user?.bio || 'Independent artist streaming via Audius.',
         sourceProvider: 'audius',
       });
@@ -565,13 +615,21 @@ export class InternetArchiveProvider implements MusicProviderAdapter {
       return { tracks: [], videos: [], artists: [], albums: [] };
     }
 
-    const sanitizedTerm = query.replace(/[()[\]{}"\\]/g, ' ').trim();
-    if (!sanitizedTerm) {
+    const variants = expandSearchVariants(query, 3)
+      .map((v) => v.replace(/[()[\]{}"\\:]/g, ' ').trim())
+      .filter(Boolean);
+    if (variants.length === 0) {
       return { tracks: [], videos: [], artists: [], albums: [] };
     }
 
+    const titleClauses = variants.map((v) => `title:("${v}")`).join(' OR ');
+    const creatorClauses = variants.map((v) => `creator:("${v}")`).join(' OR ');
+    const archiveQuery =
+      `mediatype:audio AND (${titleClauses} OR ${creatorClauses})` +
+      ` AND -collection:(gov.uscourts OR librivoxaudio OR audio_bookspoetry OR newsandpublicaffairs)`;
+
     const searchUrl = new URL('https://archive.org/advancedsearch.php');
-    searchUrl.searchParams.set('q', `mediatype:audio AND (${sanitizedTerm})`);
+    searchUrl.searchParams.set('q', archiveQuery);
     searchUrl.searchParams.append('fl[]', 'identifier');
     searchUrl.searchParams.append('fl[]', 'title');
     searchUrl.searchParams.append('fl[]', 'creator');
@@ -580,7 +638,7 @@ export class InternetArchiveProvider implements MusicProviderAdapter {
     searchUrl.searchParams.append('fl[]', 'collection');
     searchUrl.searchParams.append('fl[]', 'subject');
     searchUrl.searchParams.append('sort[]', 'downloads desc');
-    searchUrl.searchParams.set('rows', String(Math.min(Math.max(limit, 1), 8)));
+    searchUrl.searchParams.set('rows', String(Math.min(Math.max(limit, 6), 14)));
     searchUrl.searchParams.set('page', '1');
     searchUrl.searchParams.set('output', 'json');
 
@@ -606,16 +664,20 @@ export class InternetArchiveProvider implements MusicProviderAdapter {
       };
     };
 
-    const docs = (payload.response?.docs ?? []).filter(
-      (doc) => doc.identifier && /^[a-zA-Z0-9._-]{1,120}$/.test(doc.identifier)
-    );
+    const docs = (payload.response?.docs ?? []).filter((doc) => {
+      if (!doc.identifier || !/^[a-zA-Z0-9._-]{1,120}$/.test(doc.identifier)) return false;
+      const itemTitle = firstString(doc.title, doc.identifier);
+      const collectionStr = Array.isArray(doc.collection) ? doc.collection.join(' ') : doc.collection ?? '';
+      return !isLikelyNonMusicItem(`${itemTitle} ${collectionStr}`, doc.identifier);
+    });
 
     const tracks: Track[] = [];
     const albums: Album[] = [];
     const artistMap = new Map<string, Artist>();
+    const foldedQuery = foldIndicSpelling(query);
 
     await Promise.all(
-      docs.slice(0, 6).map(async (doc) => {
+      docs.slice(0, 8).map(async (doc) => {
         const identifier = doc.identifier!;
         try {
           const metaRes = await fetch(
@@ -639,8 +701,7 @@ export class InternetArchiveProvider implements MusicProviderAdapter {
             }>;
           };
 
-          const files = meta.result ?? [];
-          const playable = files.find((f) => {
+          const files = (meta.result ?? []).filter((f) => {
             const name = (f.name ?? '').toLowerCase();
             return (
               f.name &&
@@ -648,6 +709,25 @@ export class InternetArchiveProvider implements MusicProviderAdapter {
               (name.endsWith('.mp3') || name.endsWith('.ogg'))
             );
           });
+          if (files.length === 0) return;
+
+          // Prefer a full-length song whose title/filename matches the search query
+          const rankedFiles = files
+            .map((f) => {
+              const dur = parseFlexibleDuration(f.length);
+              const text = foldIndicSpelling(`${f.title ?? ''} ${f.name ?? ''}`);
+              let score = 0;
+              if (foldedQuery && text.includes(foldedQuery)) score += 60;
+              if (dur >= 90 && dur <= 480) score += 35;
+              else if (dur >= 60 && dur <= 900) score += 20;
+              else if (dur > 0 && dur < 45) score -= 40;
+              else if (dur > 1500) score -= 40;
+              if ((f.name ?? '').toLowerCase().endsWith('.mp3')) score += 5;
+              return { file: f, score };
+            })
+            .sort((a, b) => b.score - a.score);
+
+          const playable = rankedFiles[0]?.file;
           if (!playable?.name) return;
 
           const encodedPath = playable.name
@@ -672,7 +752,7 @@ export class InternetArchiveProvider implements MusicProviderAdapter {
           const licenseType = licenseUrl || `Internet Archive (${collectionLabel})`;
           const trackId = `archive_${identifier}`;
 
-          tracks.push({
+          const mappedTrack: Track = {
             id: trackId,
             title: trackTitle,
             artist: playable.artist?.trim() || creator,
@@ -694,7 +774,11 @@ export class InternetArchiveProvider implements MusicProviderAdapter {
               fileSize: playable.size ? Number(playable.size) || undefined : undefined,
               attribution: `Internet Archive · ${identifier}`,
             },
-          });
+          };
+
+          if (computeSearchRelevance(mappedTrack, query) <= 0) return;
+
+          tracks.push(mappedTrack);
 
           albums.push({
             id: `archive_album_${identifier}`,
@@ -708,7 +792,7 @@ export class InternetArchiveProvider implements MusicProviderAdapter {
             licenseType,
           });
 
-          if (!artistMap.has(creator)) {
+          if (!artistMap.has(creator) && matchesArtistQuery(creator, genre || '', query)) {
             artistMap.set(creator, {
               id: `archive_artist_${identifier}`,
               name: creator,

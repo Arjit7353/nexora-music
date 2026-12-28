@@ -249,6 +249,15 @@ export type MoodFilterId =
   | 'party'
   | 'retro';
 
+export type LanguageFilterId =
+  | 'all'
+  | 'english'
+  | 'hindi'
+  | 'punjabi'
+  | 'bhojpuri'
+  | 'haryanvi'
+  | 'south';
+
 export interface CuratedPlaylist {
   id: string;
   sourceId: string;
@@ -264,11 +273,17 @@ export interface CuratedPlaylist {
 
 export interface HomeDiscoverFeed {
   mood: MoodFilterId;
+  language?: LanguageFilterId;
   seed?: string;
   trendingPlaylists: CuratedPlaylist[];
   moodPlaylists: CuratedPlaylist[];
   quickPicks: Track[];
   indiaPicks: Track[];
+  englishPicks?: Track[];
+  punjabiPicks?: Track[];
+  bhojpuriPicks?: Track[];
+  haryanviPicks?: Track[];
+  southPicks?: Track[];
   seedTracks: Track[];
   liveRadioIndia: Track[];
   liveRadioGlobal: Track[];

@@ -15,12 +15,14 @@ import type {
   Album,
   Artist,
   HomeDiscoverFeed,
+  LanguageFilterId,
   MoodFilterId,
   ProviderSearchResponse,
   SearchFilter,
   SourceProviderId,
   Track,
 } from './src/types/music.ts';
+import { filterAndRankSearchTracks } from './src/utils/languageCatalog.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -133,10 +135,25 @@ app.post('/api/radio/click/:uuid', async (req, res) => {
   res.json({ ok: true });
 });
 
-// Lightweight in-memory TTL cache for instant YT Music / JioSaavn home feed responses
 const FEED_CACHE_TTL_MS = 5 * 60 * 1000;
+const SEARCH_CACHE_TTL_MS = 3 * 60 * 1000;
 const feedCache = new Map<string, { expiresAt: number; payload: HomeDiscoverFeed }>();
 const playlistTracksCache = new Map<string, { expiresAt: number; tracks: Track[] }>();
+const searchCache = new Map<string, { expiresAt: number; payload: ProviderSearchResponse }>();
+
+function filterSingleSongs(tracks: Track[], maxSeconds = 900): Track[] {
+  const seen = new Set<string>();
+  const out: Track[] = [];
+  for (const t of tracks) {
+    if (t.duration > maxSeconds) continue; // Keep long DJ sets out of quick single shelves
+    const key = `${t.title.toLowerCase().trim()}::${t.artist.toLowerCase().trim()}`;
+    if (seen.has(t.id) || seen.has(key)) continue;
+    seen.add(t.id);
+    seen.add(key);
+    out.push(t);
+  }
+  return out;
+}
 
 const MOOD_QUERY_MAP: Record<MoodFilterId, { query: string; genre?: string }> = {
   'for-you': { query: 'lofi chill' },
@@ -154,19 +171,23 @@ const discoverSchema = z.object({
   mood: z
     .enum(['for-you', 'hindi', 'chill', 'energize', 'romantic', 'focus', 'workout', 'party', 'retro'])
     .default('for-you'),
+  lang: z
+    .enum(['all', 'english', 'hindi', 'punjabi', 'bhojpuri', 'haryanvi', 'south'])
+    .default('all'),
   seed: z.string().trim().max(60).optional(),
 });
 
 app.get('/api/discover/feed', async (req, res) => {
   const parsed = discoverSchema.safeParse(req.query);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Invalid mood filter.' });
+    res.status(400).json({ error: 'Invalid feed filter.' });
     return;
   }
 
   const mood = parsed.data.mood;
+  const language: LanguageFilterId = parsed.data.lang;
   const seed = (parsed.data.seed ?? '').trim().toLowerCase();
-  const cacheKey = `${mood}::${seed || 'default'}`;
+  const cacheKey = `${language}::${mood}::${seed || 'default'}`;
   const cached = feedCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     res.json(cached.payload);
@@ -182,43 +203,113 @@ app.get('/api/discover/feed', async (req, res) => {
     moodPlaylistsRes,
     quickPicksRes,
     indiaPicksRes,
+    englishPopRes,
+    englishHipHopRes,
+    punjabiRes,
+    bhojpuriRes,
+    haryanviRes,
+    southRes,
     seedTracksRes,
     radioIndiaRes,
     radioGlobalRes,
   ] = await Promise.allSettled([
     audius.fetchTrendingPlaylists(10),
-    audius.searchPlaylists(moodSpec.query, 10, mood === 'for-you' ? 'Chill' : mood),
+    audius.searchPlaylists(
+      language === 'punjabi'
+        ? 'punjabi'
+        : language === 'bhojpuri'
+        ? 'bhojpuri'
+        : language === 'haryanvi'
+        ? 'haryanvi'
+        : language === 'south'
+        ? 'tamil'
+        : language === 'english'
+        ? 'pop hits'
+        : moodSpec.query,
+      10,
+      language !== 'all' ? language : mood === 'for-you' ? 'Chill' : mood
+    ),
     mood === 'for-you'
-      ? audius.fetchTrendingTracks(undefined, 15)
+      ? audius.fetchTrendingTracks(undefined, 18)
       : mood === 'hindi' || mood === 'retro'
-      ? audius.search(moodSpec.query, 'songs', 15).then((r) => r.tracks)
-      : audius.fetchTrendingTracks(moodSpec.genre, 15),
-    audius.search('hindi bollywood', 'songs', 10).then((r) => r.tracks),
+      ? audius.search(moodSpec.query, 'songs', 18).then((r) => r.tracks)
+      : audius.fetchTrendingTracks(moodSpec.genre, 18),
+    audius.search('hindi bollywood', 'songs', 14).then((r) => r.tracks),
+    audius.fetchTrendingTracks('Pop', 12),
+    audius.fetchTrendingTracks('Hip-Hop/Rap', 12),
+    audius.search('punjabi', 'songs', 14).then((r) => r.tracks),
+    audius.search('bhojpuri', 'songs', 14).then((r) => r.tracks),
+    audius.search('haryanvi', 'songs', 12).then((r) => r.tracks),
+    audius.search('tamil', 'songs', 12).then((r) => r.tracks),
     seed
-      ? audius.search(seed, 'songs', 10).then((r) => r.tracks)
+      ? audius.search(seed, 'songs', 12).then((r) => r.tracks)
       : Promise.resolve([] as Track[]),
-    radio.fetchStations({ countryCode: 'IN', limit: 8 }),
-    radio.fetchStations({ countryCode: 'ALL', tag: 'lofi', limit: 6 }),
+    radio.fetchStations({
+      countryCode: 'IN',
+      query:
+        language === 'punjabi'
+          ? 'punjabi'
+          : language === 'bhojpuri'
+          ? 'bhojpuri'
+          : language === 'haryanvi'
+          ? 'haryanvi'
+          : language === 'south'
+          ? 'tamil'
+          : '',
+      limit: 10,
+    }),
+    radio.fetchStations({ countryCode: 'ALL', tag: language === 'english' ? 'pop' : 'lofi', limit: 6 }),
+  ]);
+
+  const englishMerged = filterSingleSongs([
+    ...(englishPopRes.status === 'fulfilled' ? englishPopRes.value : []),
+    ...(englishHipHopRes.status === 'fulfilled' ? englishHipHopRes.value : []),
   ]);
 
   const payload: HomeDiscoverFeed = {
     mood,
+    language,
     seed: seed || undefined,
     trendingPlaylists: trendingPlaylistsRes.status === 'fulfilled' ? trendingPlaylistsRes.value : [],
     moodPlaylists: moodPlaylistsRes.status === 'fulfilled' ? moodPlaylistsRes.value : [],
-    quickPicks: quickPicksRes.status === 'fulfilled' ? quickPicksRes.value : [],
-    indiaPicks: indiaPicksRes.status === 'fulfilled' ? indiaPicksRes.value : [],
-    seedTracks: seedTracksRes.status === 'fulfilled' ? seedTracksRes.value : [],
+    quickPicks: filterSingleSongs(quickPicksRes.status === 'fulfilled' ? quickPicksRes.value : []),
+    indiaPicks: filterSingleSongs(indiaPicksRes.status === 'fulfilled' ? indiaPicksRes.value : []),
+    englishPicks: englishMerged,
+    punjabiPicks: filterSingleSongs(punjabiRes.status === 'fulfilled' ? punjabiRes.value : []),
+    bhojpuriPicks: filterSingleSongs(bhojpuriRes.status === 'fulfilled' ? bhojpuriRes.value : []),
+    haryanviPicks: filterSingleSongs(haryanviRes.status === 'fulfilled' ? haryanviRes.value : []),
+    southPicks: filterSingleSongs(southRes.status === 'fulfilled' ? southRes.value : []),
+    seedTracks: filterSingleSongs(seedTracksRes.status === 'fulfilled' ? seedTracksRes.value : []),
     liveRadioIndia: radioIndiaRes.status === 'fulfilled' ? radioIndiaRes.value : [],
     liveRadioGlobal: radioGlobalRes.status === 'fulfilled' ? radioGlobalRes.value : [],
     generatedAt: new Date().toISOString(),
   };
 
-  if (payload.quickPicks.length > 0 || payload.trendingPlaylists.length > 0 || payload.liveRadioIndia.length > 0) {
+  if (
+    payload.quickPicks.length > 0 ||
+    payload.trendingPlaylists.length > 0 ||
+    (payload.englishPicks?.length ?? 0) > 0 ||
+    payload.liveRadioIndia.length > 0
+  ) {
     feedCache.set(cacheKey, { expiresAt: Date.now() + FEED_CACHE_TTL_MS, payload });
   }
 
   res.json(payload);
+});
+
+app.get('/api/playlists/search', async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : '';
+  if (!q) {
+    res.json({ playlists: [] });
+    return;
+  }
+  const audius = new AudiusProvider(process.env.AUDIUS_APP_NAME);
+  try {
+    const playlists = await audius.searchPlaylists(q, 10);
+    res.json({ playlists });
+  } catch {
+    res.json({ playlists: [] });
+  }
 });
 
 app.get('/api/playlists/:sourceId/tracks', async (req, res) => {
@@ -474,6 +565,13 @@ app.get('/api/search', async (req, res) => {
   }
 
   const { q, filter, provider, limit } = parsed.data;
+  const searchKey = `${q.toLowerCase()}::${filter}::${provider}::${limit}`;
+  const cachedSearch = searchCache.get(searchKey);
+  if (cachedSearch && cachedSearch.expiresAt > Date.now()) {
+    res.json(cachedSearch.payload);
+    return;
+  }
+
   const adapters = createProviders();
   const providerList = [
     getLocalProviderInfo(),
@@ -504,13 +602,7 @@ app.get('/api/search', async (req, res) => {
       const adapter = adapters[key];
       const info = adapter.getInfo();
       if (!info.configured) {
-        if (key === 'jamendo' || key === 'youtube') {
-          warnings.push({
-            providerId: key,
-            message: info.configHint || `${info.name} is not configured.`,
-          });
-        }
-        return;
+        return; // Keep listener-facing search clean without env-var setup banners
       }
       try {
         const result = await adapter.search(q, filter as SearchFilter, limit);
@@ -529,16 +621,22 @@ app.get('/api/search', async (req, res) => {
     })
   );
 
+  const rankedTracks = filterAndRankSearchTracks(tracks, q);
+
   const response: ProviderSearchResponse = {
     query: q,
     filter,
-    tracks,
+    tracks: rankedTracks,
     videos,
     artists,
     albums,
     providers: providerList,
     warnings,
   };
+
+  if (rankedTracks.length > 0 || videos.length > 0 || artists.length > 0) {
+    searchCache.set(searchKey, { expiresAt: Date.now() + SEARCH_CACHE_TTL_MS, payload: response });
+  }
 
   res.json(response);
 });

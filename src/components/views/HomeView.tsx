@@ -5,6 +5,7 @@ import {
   Download,
   Heart,
   Loader2,
+  Mic2,
   Play,
   Radio,
   RotateCcw,
@@ -18,12 +19,18 @@ import type {
   Artist,
   CuratedPlaylist,
   HomeDiscoverFeed,
+  LanguageFilterId,
   MoodFilterId,
   PlaybackHistoryItem,
   Playlist,
   Track,
 } from '../../types/music';
 import { getGreetingByHour } from '../../utils/audioLogic';
+import {
+  getSingerInitials,
+  getSingersForLanguage,
+  LANGUAGE_OPTIONS,
+} from '../../utils/languageCatalog';
 import { canDownloadTrackOffline } from '../../utils/offlineDownloads';
 import {
   buildPersonalizedSeedQuery,
@@ -50,6 +57,7 @@ interface HomeViewProps {
   getDownloadStatus?: (track: Track) => { status: 'idle' | 'downloading' | 'downloaded'; percent?: number };
   onDownloadTrack?: (track: Track) => void;
   onOpenDownloads?: () => void;
+  onSearchSinger?: (query: string, language?: LanguageFilterId) => void;
   onMoodSelect: (mood: MoodFilterId) => void;
   onResetTaste: () => void;
   onPlayTrack: (track: Track, queue?: Track[]) => void;
@@ -67,11 +75,11 @@ interface HomeViewProps {
   userName?: string;
 }
 
-const FEED_CACHE_PREFIX = 'nexora_feed_swr_v1_';
+const FEED_CACHE_PREFIX = 'nexora_feed_swr_v2_';
 
-function readCachedFeed(mood: MoodFilterId): HomeDiscoverFeed | null {
+function readCachedFeed(language: LanguageFilterId, mood: MoodFilterId): HomeDiscoverFeed | null {
   try {
-    const raw = window.localStorage.getItem(`${FEED_CACHE_PREFIX}${mood}`);
+    const raw = window.localStorage.getItem(`${FEED_CACHE_PREFIX}${language}_${mood}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as HomeDiscoverFeed;
     if (!parsed || (!Array.isArray(parsed.quickPicks) && !Array.isArray(parsed.trendingPlaylists))) {
@@ -83,9 +91,9 @@ function readCachedFeed(mood: MoodFilterId): HomeDiscoverFeed | null {
   }
 }
 
-function writeCachedFeed(mood: MoodFilterId, payload: HomeDiscoverFeed): void {
+function writeCachedFeed(language: LanguageFilterId, mood: MoodFilterId, payload: HomeDiscoverFeed): void {
   try {
-    window.localStorage.setItem(`${FEED_CACHE_PREFIX}${mood}`, JSON.stringify(payload));
+    window.localStorage.setItem(`${FEED_CACHE_PREFIX}${language}_${mood}`, JSON.stringify(payload));
   } catch {
     // Ignore storage quota errors safely
   }
@@ -134,6 +142,146 @@ function PlaylistShelfCard({
   );
 }
 
+function SongCarouselShelf({
+  title,
+  subtitle,
+  tracks,
+  currentTrackId,
+  favoriteIds,
+  getDownloadStatus,
+  onPlayTrack,
+  onToggleFavorite,
+  onDownloadTrack,
+  onMore,
+  moreLabel = 'See all',
+}: {
+  title: string;
+  subtitle: string;
+  tracks: Track[];
+  currentTrackId?: string;
+  favoriteIds: Set<string>;
+  getDownloadStatus?: (track: Track) => { status: 'idle' | 'downloading' | 'downloaded'; percent?: number };
+  onPlayTrack: (track: Track, queue: Track[]) => void;
+  onToggleFavorite: (track: Track) => void;
+  onDownloadTrack?: (track: Track) => void;
+  onMore?: () => void;
+  moreLabel?: string;
+}) {
+  if (tracks.length === 0) return null;
+  return (
+    <section>
+      <div className="mb-4 flex items-end justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-semibold text-[#F4F4F7]">{title}</h2>
+          <p className="mt-0.5 text-xs text-[#9A9AB0]">{subtitle}</p>
+        </div>
+        {onMore && (
+          <button
+            type="button"
+            onClick={onMore}
+            className="text-xs font-medium text-[#22D3EE] hover:underline whitespace-nowrap shrink-0"
+          >
+            {moreLabel}
+          </button>
+        )}
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {tracks.slice(0, 10).map((track) => {
+          const active = currentTrackId === track.id;
+          const fav = favoriteIds.has(track.id);
+          const dl = getDownloadStatus ? getDownloadStatus(track) : undefined;
+          const showDl = Boolean(
+            onDownloadTrack &&
+              (dl?.status === 'downloaded' ||
+                dl?.status === 'downloading' ||
+                canDownloadTrackOffline(track))
+          );
+          return (
+            <div
+              key={track.id}
+              className={`group flex flex-col rounded-2xl border p-2.5 transition-all ${
+                active
+                  ? 'border-[#8B5CF6]/60 bg-[#1F1936]'
+                  : 'border-[#232333] bg-[#15151D] hover:border-[#393954] hover:bg-[#1B1B27]'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => onPlayTrack(track, tracks)}
+                className="text-left"
+              >
+                <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-[#101016]">
+                  <Artwork
+                    src={track.artworkUrl}
+                    alt={track.title}
+                    className="h-full w-full transition-transform duration-300 group-hover:scale-[1.04]"
+                    rounded="rounded-xl"
+                  />
+                  <span
+                    className={`absolute bottom-2 right-2 flex h-9 w-9 items-center justify-center rounded-full bg-[#8B5CF6] text-white shadow-lg shadow-black/60 transition-all ${
+                      active ? 'opacity-100' : 'translate-y-1 opacity-0 group-hover:translate-y-0 group-hover:opacity-100'
+                    }`}
+                  >
+                    <Play className="h-3.5 w-3.5 fill-white translate-x-[1px]" />
+                  </span>
+                </div>
+                <div className="mt-2.5 truncate text-sm font-medium text-[#F4F4F7]">
+                  {track.title}
+                </div>
+                <div className="truncate text-xs text-[#9A9AB0]">{track.artist}</div>
+              </button>
+              <div className="mt-2 flex items-center justify-between pt-1">
+                <span className="truncate text-[10px] text-[#6E6E85]">
+                  {dl?.status === 'downloaded' ? 'Offline' : track.metadata?.genre || 'Free'}
+                </span>
+                <div className="flex items-center gap-0.5">
+                  {showDl && (
+                    <button
+                      type="button"
+                      disabled={dl?.status === 'downloading'}
+                      onClick={() => onDownloadTrack?.(track)}
+                      aria-label={
+                        dl?.status === 'downloaded'
+                          ? `${track.title} saved offline`
+                          : `Download ${track.title} offline`
+                      }
+                      className={`rounded-md p-1 transition-colors hover:bg-white/10 ${
+                        dl?.status === 'downloaded'
+                          ? 'text-[#22D3EE]'
+                          : dl?.status === 'downloading'
+                          ? 'text-[#C4B5FD]'
+                          : 'text-[#7E7E96] hover:text-white'
+                      }`}
+                    >
+                      {dl?.status === 'downloaded' ? (
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                      ) : dl?.status === 'downloading' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Download className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onToggleFavorite(track)}
+                    aria-label={fav ? `Remove ${track.title} from favorites` : `Like ${track.title}`}
+                    className={`rounded-md p-1 transition-colors hover:bg-white/10 ${
+                      fav ? 'text-[#22D3EE]' : 'text-[#7E7E96] hover:text-white'
+                    }`}
+                  >
+                    <Heart className={`h-3.5 w-3.5 ${fav ? 'fill-[#22D3EE]' : ''}`} />
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 export function HomeView({
   tracks,
   albums,
@@ -147,6 +295,7 @@ export function HomeView({
   getDownloadStatus,
   onDownloadTrack,
   onOpenDownloads,
+  onSearchSinger,
   onMoodSelect,
   onResetTaste,
   onPlayTrack,
@@ -164,9 +313,10 @@ export function HomeView({
   userName,
 }: HomeViewProps) {
   const greeting = getGreetingByHour(new Date().getHours());
+  const [selectedLanguage, setSelectedLanguage] = useState<LanguageFilterId>('all');
   const [selectedMood, setSelectedMood] = useState<MoodFilterId>('for-you');
-  const [feed, setFeed] = useState<HomeDiscoverFeed | null>(() => readCachedFeed('for-you'));
-  const [loading, setLoading] = useState(() => !readCachedFeed('for-you'));
+  const [feed, setFeed] = useState<HomeDiscoverFeed | null>(() => readCachedFeed('all', 'for-you'));
+  const [loading, setLoading] = useState(() => !readCachedFeed('all', 'for-you'));
   const [feedError, setFeedError] = useState<string | null>(null);
 
   const seedQuery = useMemo(
@@ -177,8 +327,7 @@ export function HomeView({
 
   useEffect(() => {
     let active = true;
-    // Fast-start stale-while-revalidate: render cached mood immediately if present
-    const cached = readCachedFeed(selectedMood);
+    const cached = readCachedFeed(selectedLanguage, selectedMood);
     if (cached) {
       setFeed(cached);
       setLoading(false);
@@ -188,6 +337,7 @@ export function HomeView({
     setFeedError(null);
 
     const params = new URLSearchParams({
+      lang: selectedLanguage,
       mood: selectedMood,
       seed: selectedMood === 'for-you' ? seedQuery : '',
     });
@@ -202,7 +352,7 @@ export function HomeView({
       .then((data) => {
         if (!active) return;
         setFeed(data);
-        writeCachedFeed(selectedMood, data);
+        writeCachedFeed(selectedLanguage, selectedMood, data);
       })
       .catch((err) => {
         if (active && !cached) {
@@ -217,7 +367,7 @@ export function HomeView({
     return () => {
       active = false;
     };
-  }, [selectedMood, seedQuery]);
+  }, [selectedLanguage, selectedMood, seedQuery]);
 
   const savedOfflineTracks = useMemo(
     () => tracks.filter((t) => !t.metadata?.isDemoSynth),
@@ -230,26 +380,52 @@ export function HomeView({
     return items.join(' · ');
   }, [affinities]);
 
-  // Rank Quick Picks using upgraded taste algorithm + time-of-day hints
+  const languageSingers = useMemo(
+    () => getSingersForLanguage(selectedLanguage, 12),
+    [selectedLanguage]
+  );
+
   const quickPickItems = useMemo(() => {
+    const langPool =
+      selectedLanguage === 'english'
+        ? feed?.englishPicks ?? []
+        : selectedLanguage === 'punjabi'
+        ? feed?.punjabiPicks ?? []
+        : selectedLanguage === 'bhojpuri'
+        ? feed?.bhojpuriPicks ?? []
+        : selectedLanguage === 'haryanvi'
+        ? feed?.haryanviPicks ?? []
+        : selectedLanguage === 'south'
+        ? feed?.southPicks ?? []
+        : selectedLanguage === 'hindi'
+        ? feed?.indiaPicks ?? []
+        : [];
     const pool: Track[] = [
+      ...langPool,
       ...(feed?.seedTracks ?? []),
       ...(selectedMood === 'hindi' ? feed?.indiaPicks ?? [] : []),
+      ...(feed?.englishPicks?.slice(0, 4) ?? []),
+      ...(feed?.punjabiPicks?.slice(0, 3) ?? []),
+      ...(feed?.bhojpuriPicks?.slice(0, 3) ?? []),
       ...(feed?.quickPicks ?? []),
-      ...(selectedMood === 'for-you' ? feed?.indiaPicks ?? [] : []),
+      ...(feed?.indiaPicks?.slice(0, 4) ?? []),
       ...savedOfflineTracks.slice(0, 4),
-      ...tracks.slice(0, 4),
     ];
     return rankTracksForYou(pool, tasteProfile, 12, 2);
-  }, [feed, savedOfflineTracks, selectedMood, tasteProfile, tracks]);
+  }, [feed, savedOfflineTracks, selectedLanguage, selectedMood, tasteProfile]);
 
   const quickPickQueue = useMemo(() => quickPickItems.map((i) => i.track), [quickPickItems]);
 
   const allPoolForRadio = useMemo(
     () => [
       ...(feed?.seedTracks ?? []),
-      ...(feed?.quickPicks ?? []),
+      ...(feed?.englishPicks ?? []),
       ...(feed?.indiaPicks ?? []),
+      ...(feed?.punjabiPicks ?? []),
+      ...(feed?.bhojpuriPicks ?? []),
+      ...(feed?.haryanviPicks ?? []),
+      ...(feed?.southPicks ?? []),
+      ...(feed?.quickPicks ?? []),
       ...tracks,
     ],
     [feed, tracks]
@@ -268,6 +444,7 @@ export function HomeView({
   }, [feed]);
 
   const activeMoodLabel = MOOD_OPTIONS.find((m) => m.id === selectedMood)?.label ?? 'For You';
+  const activeLangLabel = LANGUAGE_OPTIONS.find((l) => l.id === selectedLanguage)?.label ?? 'All';
 
   const handleMoodClick = (moodId: MoodFilterId) => {
     setSelectedMood(moodId);
@@ -279,9 +456,17 @@ export function HomeView({
     onPlayTrack(track, smartQueue);
   };
 
+  const triggerSearch = (term: string, lang?: LanguageFilterId) => {
+    if (onSearchSinger) {
+      onSearchSinger(term, lang);
+    } else {
+      onSelectGenre(term);
+    }
+  };
+
   return (
     <div className="space-y-9">
-      {/* Greeting & Horizontal Mood Filter Bar */}
+      {/* Greeting, Language Selector & Mood Chips */}
       <header className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -290,7 +475,11 @@ export function HomeView({
               {userName ? `, ${userName.split(' ')[0]}` : ''}
             </p>
             <h1 className="mt-1 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-              {selectedMood === 'for-you' ? 'Listen Free, Tuned To You' : `${activeMoodLabel} Mix`}
+              {selectedLanguage !== 'all'
+                ? `${activeLangLabel} Hits & Singers`
+                : selectedMood === 'for-you'
+                ? 'Listen Free, Tuned To You'
+                : `${activeMoodLabel} Mix`}
             </h1>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -323,8 +512,34 @@ export function HomeView({
           </div>
         </div>
 
+        {/* Language Row (Spotify / JioSaavn style) */}
         <nav
-          aria-label="Mood and language filters"
+          aria-label="Music languages"
+          className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]"
+        >
+          {LANGUAGE_OPTIONS.map((lang) => {
+            const active = selectedLanguage === lang.id;
+            return (
+              <button
+                key={lang.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSelectedLanguage(lang.id)}
+                className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'bg-[#22D3EE] text-[#0E0E13] shadow-lg shadow-[#22D3EE]/20'
+                    : 'border border-[#262638] bg-[#15151E] text-[#D4D4E2] hover:border-[#393954] hover:text-white'
+                }`}
+              >
+                {lang.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Mood Row */}
+        <nav
+          aria-label="Mood filters"
           className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]"
         >
           {MOOD_OPTIONS.map((mood) => {
@@ -335,10 +550,10 @@ export function HomeView({
                 type="button"
                 aria-pressed={active}
                 onClick={() => handleMoodClick(mood.id)}
-                className={`rounded-lg px-3.5 py-2 text-xs font-medium transition-all whitespace-nowrap shrink-0 ${
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-all whitespace-nowrap shrink-0 ${
                   active
-                    ? 'bg-[#8B5CF6] text-white shadow-lg shadow-[#8B5CF6]/20'
-                    : 'border border-[#262638] bg-[#15151E] text-[#C7C7D6] hover:border-[#393954] hover:text-white'
+                    ? 'bg-[#8B5CF6] text-white shadow-md shadow-[#8B5CF6]/25'
+                    : 'bg-[#171722] text-[#A3A3BA] hover:bg-[#222230] hover:text-white'
                 }`}
               >
                 {mood.label}
@@ -348,7 +563,66 @@ export function HomeView({
         </nav>
       </header>
 
-      {/* Made For You · Taste Engine Spotlight */}
+      {/* Spotify-style 2x3 Quick Access Grid */}
+      <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+        {[
+          {
+            label: 'Smart Mix',
+            sub: affinitySummary || 'Adaptive Radio',
+            tone: 'from-[#5B21B6] to-[#1E1B4B]',
+            action: () => quickPickQueue[0] && onPlayTrack(quickPickQueue[0], quickPickQueue),
+          },
+          {
+            label: 'English Hits',
+            sub: 'Pop · Hip-Hop · R&B',
+            tone: 'from-[#0369A1] to-[#0C4A6E]',
+            action: () => setSelectedLanguage('english'),
+          },
+          {
+            label: 'Bollywood & Hindi',
+            sub: 'Trending & classics',
+            tone: 'from-[#BE185D] to-[#3B0764]',
+            action: () => setSelectedLanguage('hindi'),
+          },
+          {
+            label: 'Punjabi Beats',
+            sub: 'Urban & dhol hits',
+            tone: 'from-[#D97706] to-[#451A03]',
+            action: () => setSelectedLanguage('punjabi'),
+          },
+          {
+            label: 'Bhojpuri & Haryanvi',
+            sub: 'Power & DJ tracks',
+            tone: 'from-[#B45309] to-[#450A0A]',
+            action: () => setSelectedLanguage('bhojpuri'),
+          },
+          {
+            label: `Offline Vault${savedOfflineTracks.length > 0 ? ` (${savedOfflineTracks.length})` : ''}`,
+            sub: 'Zero-internet play',
+            tone: 'from-[#0F766E] to-[#083344]',
+            action: () => onOpenDownloads?.(),
+          },
+        ].map((tile) => (
+          <button
+            key={tile.label}
+            type="button"
+            onClick={tile.action}
+            className="group flex items-center gap-3 overflow-hidden rounded-xl border border-[#242436] bg-[#161620] pr-3 text-left transition-all hover:border-[#3A3A54] hover:bg-[#1E1E2C]"
+          >
+            <span className={`flex h-14 w-14 shrink-0 items-center justify-center bg-gradient-to-br ${tile.tone} text-white`}>
+              <Play className="h-4 w-4 fill-white/90 transition-transform group-hover:scale-110" />
+            </span>
+            <div className="min-w-0 flex-1 py-1">
+              <div className="truncate text-xs font-semibold text-white sm:text-sm">
+                {tile.label}
+              </div>
+              <div className="truncate text-[11px] text-[#8E8EA6]">{tile.sub}</div>
+            </div>
+          </button>
+        ))}
+      </section>
+
+      {/* Made For You · Smart Radio Spotlight */}
       <section className="relative overflow-hidden rounded-2xl border border-[#2E2748] bg-gradient-to-r from-[#1D1635] via-[#151521] to-[#101D26] p-5 sm:p-6">
         <div className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-[#22D3EE]/10 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-12 left-16 h-40 w-40 rounded-full bg-[#8B5CF6]/15 blur-3xl" />
@@ -361,12 +635,12 @@ export function HomeView({
             <h2 className="text-lg font-semibold text-white sm:text-xl">
               {affinitySummary
                 ? `Tuned for: ${affinitySummary}`
-                : 'Play, download, or skip — your feed learns live'}
+                : 'English, Hindi, Punjabi, Bhojpuri & South — all free'}
             </h2>
             <p className="text-xs text-[#A3A3BA]">
               {tasteProfile.totalEvents > 0
                 ? `${tasteProfile.totalEvents} listening ${tasteProfile.totalEvents === 1 ? 'signal' : 'signals'} learned on this device · instant preload & offline playback.`
-                : 'Real Audius playlists & Hindi picks, warm preloading for fast skips, and one-tap offline downloads.'}
+                : 'Ad-free interface, warm preloading for fast skips, live singers finder, and one-tap offline downloads.'}
             </p>
           </div>
 
@@ -407,7 +681,53 @@ export function HomeView({
         </div>
       )}
 
-      {/* Quick Picks (Dense 3-column grid with Smart Radio + Download) */}
+      {/* Singers by Language Shelf */}
+      <section className="space-y-3">
+        <div className="flex items-end justify-between gap-4">
+          <div className="flex items-center gap-2">
+            <Mic2 className="h-4 w-4 text-[#22D3EE]" />
+            <div>
+              <h2 className="text-lg font-semibold text-[#F4F4F7]">
+                {selectedLanguage === 'all'
+                  ? 'Popular singers by language'
+                  : `Top ${activeLangLabel} singers`}
+              </h2>
+              <p className="text-xs text-[#9A9AB0]">Tap any singer to instantly search their songs & playlists.</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => triggerSearch('', selectedLanguage)}
+            className="text-xs font-medium text-[#22D3EE] hover:underline whitespace-nowrap shrink-0"
+          >
+            Find singer
+          </button>
+        </div>
+        <div className="flex gap-4 overflow-x-auto pb-2 [scrollbar-width:none]">
+          {languageSingers.map((singer) => (
+            <button
+              key={singer.name}
+              type="button"
+              onClick={() => triggerSearch(singer.query, singer.language)}
+              className="group flex w-[92px] shrink-0 flex-col items-center gap-2 text-center"
+            >
+              <div
+                className={`flex h-20 w-20 items-center justify-center rounded-full border border-white/10 bg-gradient-to-br ${singer.gradient} text-base font-bold text-white shadow-xl transition-transform group-hover:scale-105 group-hover:border-[#22D3EE]/70`}
+              >
+                {getSingerInitials(singer.name)}
+              </div>
+              <div className="w-full">
+                <div className="truncate text-xs font-medium text-[#F4F4F7] group-hover:text-[#22D3EE]">
+                  {singer.name}
+                </div>
+                <div className="truncate text-[10px] text-[#7E7E96]">{singer.tag}</div>
+              </div>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* Quick Picks */}
       <section>
         <div className="mb-4 flex items-end justify-between gap-4">
           <div>
@@ -501,13 +821,6 @@ export function HomeView({
                           ? `${track.title} saved offline`
                           : `Download ${track.title} offline`
                       }
-                      title={
-                        dl?.status === 'downloaded'
-                          ? 'Saved offline'
-                          : dl?.status === 'downloading'
-                          ? 'Downloading…'
-                          : 'Download offline'
-                      }
                       className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-white/5 ${
                         dl?.status === 'downloaded'
                           ? 'text-[#22D3EE]'
@@ -543,7 +856,83 @@ export function HomeView({
         )}
       </section>
 
-      {/* Saved Offline Shelf (only when user has downloaded or imported tracks) */}
+      {/* Regional & English Carousels (JioSaavn / Spotify style) */}
+      {(selectedLanguage === 'all' || selectedLanguage === 'english') && (
+        <SongCarouselShelf
+          title="Top English hits"
+          subtitle="Trending Pop, Hip-Hop & global singles streaming free."
+          tracks={feed?.englishPicks ?? []}
+          currentTrackId={currentTrackId}
+          favoriteIds={favoriteIds}
+          getDownloadStatus={getDownloadStatus}
+          onPlayTrack={onPlayTrack}
+          onToggleFavorite={onToggleFavorite}
+          onDownloadTrack={onDownloadTrack}
+          onMore={() => triggerSearch('pop hits', 'english')}
+        />
+      )}
+
+      {(selectedLanguage === 'all' || selectedLanguage === 'punjabi') && (
+        <SongCarouselShelf
+          title="Punjabi beats"
+          subtitle="High-energy Punjabi urban, dhol, and hip-hop picks."
+          tracks={feed?.punjabiPicks ?? []}
+          currentTrackId={currentTrackId}
+          favoriteIds={favoriteIds}
+          getDownloadStatus={getDownloadStatus}
+          onPlayTrack={onPlayTrack}
+          onToggleFavorite={onToggleFavorite}
+          onDownloadTrack={onDownloadTrack}
+          onMore={() => triggerSearch('punjabi', 'punjabi')}
+        />
+      )}
+
+      {(selectedLanguage === 'all' || selectedLanguage === 'bhojpuri') && (
+        <SongCarouselShelf
+          title="Bhojpuri dhamaka"
+          subtitle="Popular Bhojpuri songs, power mixes & DJ hits."
+          tracks={feed?.bhojpuriPicks ?? []}
+          currentTrackId={currentTrackId}
+          favoriteIds={favoriteIds}
+          getDownloadStatus={getDownloadStatus}
+          onPlayTrack={onPlayTrack}
+          onToggleFavorite={onToggleFavorite}
+          onDownloadTrack={onDownloadTrack}
+          onMore={() => triggerSearch('bhojpuri', 'bhojpuri')}
+        />
+      )}
+
+      {(selectedLanguage === 'all' || selectedLanguage === 'haryanvi') && (
+        <SongCarouselShelf
+          title="Haryanvi hits"
+          subtitle="Trending Haryanvi dance & folk bass tracks."
+          tracks={feed?.haryanviPicks ?? []}
+          currentTrackId={currentTrackId}
+          favoriteIds={favoriteIds}
+          getDownloadStatus={getDownloadStatus}
+          onPlayTrack={onPlayTrack}
+          onToggleFavorite={onToggleFavorite}
+          onDownloadTrack={onDownloadTrack}
+          onMore={() => triggerSearch('haryanvi', 'haryanvi')}
+        />
+      )}
+
+      {(selectedLanguage === 'all' || selectedLanguage === 'south') && (
+        <SongCarouselShelf
+          title="South Indian (Tamil & Telugu)"
+          subtitle="Kollywood & Tollywood mass tracks and melodies."
+          tracks={feed?.southPicks ?? []}
+          currentTrackId={currentTrackId}
+          favoriteIds={favoriteIds}
+          getDownloadStatus={getDownloadStatus}
+          onPlayTrack={onPlayTrack}
+          onToggleFavorite={onToggleFavorite}
+          onDownloadTrack={onDownloadTrack}
+          onMore={() => triggerSearch('tamil telugu', 'south')}
+        />
+      )}
+
+      {/* Ready Offline Shelf */}
       {savedOfflineTracks.length > 0 && (
         <section>
           <div className="mb-4 flex items-end justify-between gap-4">
@@ -589,65 +978,19 @@ export function HomeView({
         </section>
       )}
 
-      {/* Trending Playlists */}
-      {(feed?.trendingPlaylists?.length ?? 0) > 0 && (
-        <section>
-          <div className="mb-4">
-            <h2 className="text-xl font-semibold text-[#F4F4F7]">Trending playlists</h2>
-            <p className="mt-0.5 text-xs text-[#9A9AB0]">
-              Live community-curated playlists from Audius — open any playlist to stream or download all offline.
-            </p>
-          </div>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-            {feed!.trendingPlaylists.slice(0, 8).map((pl) => (
-              <PlaylistShelfCard
-                key={pl.id}
-                playlist={pl}
-                onOpen={() => onOpenCuratedPlaylist(pl)}
-              />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Mood Playlists */}
-      {(feed?.moodPlaylists?.length ?? 0) > 0 && (
-        <section>
-          <div className="mb-4">
-            <h2 className="text-xl font-semibold text-[#F4F4F7]">
-              {selectedMood === 'for-you'
-                ? 'Mood & vibe playlists'
-                : `${activeMoodLabel} playlists`}
-            </h2>
-            <p className="mt-0.5 text-xs text-[#9A9AB0]">
-              Updated dynamically based on your selected mood filter.
-            </p>
-          </div>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-            {feed!.moodPlaylists.slice(0, 8).map((pl) => (
-              <PlaylistShelfCard
-                key={pl.id}
-                playlist={pl}
-                onOpen={() => onOpenCuratedPlaylist(pl)}
-              />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Hindi & Bollywood Picks */}
-      {(feed?.indiaPicks?.length ?? 0) > 0 && (
+      {/* Hindi & Bollywood Picks (compact JioSaavn tracklist) */}
+      {(selectedLanguage === 'all' || selectedLanguage === 'hindi') && (feed?.indiaPicks?.length ?? 0) > 0 && (
         <section>
           <div className="mb-4 flex items-end justify-between gap-4">
             <div>
-              <h2 className="text-xl font-semibold text-[#F4F4F7]">Hindi & Bollywood picks</h2>
+              <h2 className="text-xl font-semibold text-[#F4F4F7]">Bollywood & Hindi picks</h2>
               <p className="mt-0.5 text-xs text-[#9A9AB0]">
                 Free-to-stream Desi, Bollywood, and Indie India tracks — tap download to save offline.
               </p>
             </div>
             <button
               type="button"
-              onClick={() => onSelectGenre('hindi bollywood')}
+              onClick={() => triggerSearch('hindi bollywood', 'hindi')}
               className="text-xs font-medium text-[#22D3EE] hover:underline whitespace-nowrap shrink-0"
             >
               Search more
@@ -678,6 +1021,54 @@ export function HomeView({
         </section>
       )}
 
+      {/* Trending Playlists */}
+      {(feed?.trendingPlaylists?.length ?? 0) > 0 && (
+        <section>
+          <div className="mb-4">
+            <h2 className="text-xl font-semibold text-[#F4F4F7]">Trending playlists</h2>
+            <p className="mt-0.5 text-xs text-[#9A9AB0]">
+              Community-curated playlists — open any playlist to stream or download all offline.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+            {feed!.trendingPlaylists.slice(0, 8).map((pl) => (
+              <PlaylistShelfCard
+                key={pl.id}
+                playlist={pl}
+                onOpen={() => onOpenCuratedPlaylist(pl)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Mood Playlists */}
+      {(feed?.moodPlaylists?.length ?? 0) > 0 && (
+        <section>
+          <div className="mb-4">
+            <h2 className="text-xl font-semibold text-[#F4F4F7]">
+              {selectedLanguage !== 'all'
+                ? `${activeLangLabel} playlists`
+                : selectedMood === 'for-you'
+                ? 'Mood & vibe playlists'
+                : `${activeMoodLabel} playlists`}
+            </h2>
+            <p className="mt-0.5 text-xs text-[#9A9AB0]">
+              Updated dynamically from your selected language and mood.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+            {feed!.moodPlaylists.slice(0, 8).map((pl) => (
+              <PlaylistShelfCard
+                key={pl.id}
+                playlist={pl}
+                onOpen={() => onOpenCuratedPlaylist(pl)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Live FM Radio Shelf */}
       {liveStations.length > 0 && (
         <section>
@@ -685,7 +1076,7 @@ export function HomeView({
             <div>
               <h2 className="text-xl font-semibold text-[#F4F4F7]">Live FM on air now</h2>
               <p className="mt-0.5 text-xs text-[#9A9AB0]">
-                Real Indian & global broadcast streams — requires internet connection.
+                Hindi, Bollywood, Punjabi, Bhojpuri, South & English live radio streams.
               </p>
             </div>
             <button
@@ -737,11 +1128,7 @@ export function HomeView({
           <h2 className="mb-4 text-xl font-semibold text-[#F4F4F7]">Recently played</h2>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
             {history.slice(0, 5).map((item) => {
-              const matched =
-                tracks.find((t) => t.id === item.trackId) ||
-                feed?.quickPicks.find((t) => t.id === item.trackId) ||
-                feed?.indiaPicks.find((t) => t.id === item.trackId) ||
-                liveStations.find((t) => t.id === item.trackId);
+              const matched = allPoolForRadio.find((t) => t.id === item.trackId);
               return (
                 <button
                   key={`${item.trackId}-${item.playedAt}`}
@@ -784,7 +1171,7 @@ export function HomeView({
         </div>
       </section>
 
-      {/* Compact Offline Studio Section */}
+      {/* Offline Studio Section */}
       <section className="space-y-6 rounded-2xl border border-[#232333] bg-[#12121A] p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

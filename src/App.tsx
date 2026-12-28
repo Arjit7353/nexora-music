@@ -25,6 +25,7 @@ import type {
   DeviceInfo,
   EqualizerPresetId,
   FavoriteItem,
+  LanguageFilterId,
   MoodFilterId,
   PlaybackHistoryItem,
   Playlist,
@@ -159,6 +160,7 @@ export default function App() {
 
   const [route, setRoute] = useState<AppRoute>('home');
   const [searchSeed, setSearchSeed] = useState('');
+  const [searchLanguage, setSearchLanguage] = useState<LanguageFilterId>('all');
   const [playerExpanded, setPlayerExpanded] = useState(false);
 
   const [user, setUser] = useState<User | null>(null);
@@ -981,6 +983,11 @@ export default function App() {
                   getDownloadStatus={getDownloadStatus}
                   onDownloadTrack={(t) => void handleDownloadTrack(t)}
                   onOpenDownloads={() => setRoute('downloads')}
+                  onSearchSinger={(q, lang) => {
+                    setSearchSeed(q);
+                    setSearchLanguage(lang ?? 'all');
+                    setRoute('search');
+                  }}
                   onMoodSelect={(mood: MoodFilterId) => applyTasteSignal({ type: 'mood', mood })}
                   onResetTaste={handleResetTaste}
                   onPlayTrack={(t, q) => engine.playTrack(t, q)}
@@ -1072,8 +1079,9 @@ export default function App() {
 
               {route === 'search' && (
                 <SearchView
-                  key={searchSeed}
+                  key={`${searchLanguage}_${searchSeed}`}
                   initialQuery={searchSeed}
+                  initialLanguage={searchLanguage}
                   localTracks={allLocalTracks}
                   albums={STARTER_ALBUMS}
                   artists={STARTER_ARTISTS}
@@ -1083,6 +1091,10 @@ export default function App() {
                   isPlaying={engine.isPlaying}
                   onPlayTrack={(t, q) => engine.playTrack(t, q)}
                   onOpenVideo={handleOpenVideo}
+                  onOpenCuratedPlaylist={(pl) => {
+                    setSelectedCuratedPlaylist(pl);
+                    setRoute('curated-playlist');
+                  }}
                   onToggleFavorite={handleToggleFavorite}
                   onAddToQueue={(t) => {
                     engine.addToQueue(t);
