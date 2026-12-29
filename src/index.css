@@ -537,6 +537,46 @@ html.theme-light ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
 
+/* Keep the interactive LandingPage phone mockup crisp dark-obsidian in Light Mode */
+html.theme-light .phone-stage-dark [class*="text-[#F8FAFC]"],
+html.theme-light .phone-stage-dark [class*="text-[#F4F4F7]"],
+html.theme-light .phone-stage-dark h3 {
+  color: #f8fafc !important;
+}
+
+html.theme-light .phone-stage-dark [class*="text-[#94A3B8]"] {
+  color: #94a3b8 !important;
+}
+
+html.theme-light .phone-stage-dark [class*="text-[#22D3EE]"] {
+  color: #22d3ee !important;
+}
+
+html.theme-light .phone-stage-dark [class*="bg-[#161621]"] {
+  background-color: #161621 !important;
+}
+
+html.theme-light .phone-stage-dark [class*="bg-[#090B18]"] {
+  background-color: #090b18 !important;
+}
+
+html.theme-light .phone-stage-dark [class*="border-[#272739]"] {
+  border-color: #272739 !important;
+}
+
+html.theme-light .phone-stage-dark [class*="bg-[#22D3EE]/15"] {
+  background-color: rgba(34, 211, 238, 0.15) !important;
+  color: #22d3ee !important;
+}
+
+html.theme-light .phone-stage-dark .text-white {
+  color: #ffffff !important;
+}
+
+html.theme-light .phone-stage-dark [class*="hover:bg-[#191924]"]:hover {
+  background-color: #191924 !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
