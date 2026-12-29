@@ -692,21 +692,31 @@ async function fetchArtistAvatarUrl(name: string): Promise<string> {
   if (cached && cached.expiresAt > Date.now()) return cached.url;
 
   try {
-    const endpoint = new URL('https://itunes.apple.com/search');
-    endpoint.searchParams.set('term', name.trim());
-    endpoint.searchParams.set('entity', 'song');
-    endpoint.searchParams.set('limit', '1');
+    const endpoint = new URL('https://api.deezer.com/search/artist');
+    endpoint.searchParams.set('q', name.trim());
+    endpoint.searchParams.set('limit', '3');
     const res = await fetch(endpoint.toString(), { signal: AbortSignal.timeout(4500) });
     if (!res.ok) return '';
     const payload = (await res.json()) as {
-      results?: Array<{ artworkUrl100?: string }>;
+      data?: Array<{
+        name?: string;
+        picture_big?: string;
+        picture_medium?: string;
+      }>;
     };
-    const raw = payload.results?.[0]?.artworkUrl100 || '';
-    const hd = raw ? raw.replace(/100x100bb/i, '300x300bb') : '';
-    if (hd) {
-      artistAvatarCache.set(key, { expiresAt: Date.now() + AVATAR_CACHE_TTL_MS, url: hd });
+    const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const target = normalize(name);
+    const match = (payload.data ?? []).find((item) => {
+      const candidate = normalize(item.name || '');
+      return Boolean(candidate && target && (candidate === target || candidate.includes(target) || target.includes(candidate)));
+    });
+    const raw = match?.picture_big || match?.picture_medium || '';
+    const portrait =
+      raw.startsWith('https://') && !raw.includes('/images/artist//') ? raw : '';
+    if (portrait) {
+      artistAvatarCache.set(key, { expiresAt: Date.now() + AVATAR_CACHE_TTL_MS, url: portrait });
     }
-    return hd;
+    return portrait;
   } catch {
     return '';
   }

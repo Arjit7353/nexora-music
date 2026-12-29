@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getSingerInitials } from '../utils/languageCatalog';
 
-const AVATAR_CACHE_KEY = 'nexora_singer_avatars_v1';
+const AVATAR_CACHE_KEY = 'nexora_singer_avatars_v2';
 
 function readAvatarCache(): Record<string, string> {
   try {
@@ -72,6 +72,10 @@ export function SingerAvatar({
 }: SingerAvatarProps) {
   const [imgFailed, setImgFailed] = useState(false);
 
+  useEffect(() => {
+    setImgFailed(false);
+  }, [imageUrl]);
+
   if (imageUrl && !imgFailed) {
     return (
       <div
@@ -83,7 +87,7 @@ export function SingerAvatar({
           loading="lazy"
           decoding="async"
           onError={() => setImgFailed(true)}
-          className="h-full w-full object-cover"
+          className="h-full w-full object-cover object-top"
         />
       </div>
     );

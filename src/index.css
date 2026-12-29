@@ -119,9 +119,31 @@ input[type="range"].nexora-range::-moz-range-thumb {
   border: 2px solid #8B5CF6;
 }
 
-/* Safe area padding helper for mobile bottom nav */
+/* Safe area padding helpers for mobile status bar & bottom gesture bar */
+.pt-safe {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+
 .pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Hide scrollbars cleanly on horizontal pill/chip carousels (including Android WebView) */
+[class*="scrollbar-width:none"] {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+[class*="scrollbar-width:none"]::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Prevent unintended pull-to-refresh bounce when scrolling inner containers */
+html,
+body {
+  overscroll-behavior-y: none;
 }
 
 @keyframes nexora-eq {

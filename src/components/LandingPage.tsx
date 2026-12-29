@@ -134,10 +134,10 @@ export function LandingPage({
 
       {/* Scroll-Aware Transparent -> Liquid Glass Navbar */}
       <header
-        className={`fixed left-0 right-0 top-0 z-40 transition-all duration-300 ${
+        className={`pt-safe fixed left-0 right-0 top-0 z-40 transition-all duration-300 ${
           scrolled
-            ? 'liquid-glass border-b border-white/10 py-3'
-            : 'bg-transparent py-5'
+            ? 'liquid-glass border-b border-white/10 pb-3'
+            : 'bg-transparent pb-4'
         }`}
       >
         <div className="mx-auto flex max-w-7xl items-center justify-between px-5 sm:px-8">

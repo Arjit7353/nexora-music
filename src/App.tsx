@@ -120,6 +120,7 @@ import { RadioView } from './components/views/RadioView';
 import { SearchView } from './components/views/SearchView';
 import { SettingsView } from './components/views/SettingsView';
 import { VideoPlayerView } from './components/views/VideoPlayerView';
+import { BTN } from './utils/buttonStyles';
 
 const DEFAULT_SETTINGS: UserSettings = {
   audioQuality: 'auto',
@@ -145,14 +146,14 @@ function BrandLogo({ isPlaying = false }: { isPlaying?: boolean }) {
       </div>
       <div className="flex flex-col">
         <div className="flex items-baseline gap-1.5">
-          <span className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0">
+          <span className="font-display text-lg font-bold tracking-tight text-[#F4F4F7] whitespace-nowrap shrink-0">
             NEXORA
           </span>
-          <span className="rounded-md bg-gradient-to-r from-[#8B5CF6]/25 to-[#38BDF8]/25 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#38BDF8] ring-1 ring-[#8B5CF6]/30">
+          <span className="rounded-md bg-gradient-to-r from-[#8B5CF6]/25 to-[#22D3EE]/25 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#22D3EE] ring-1 ring-[#8B5CF6]/30">
             HD
           </span>
         </div>
-        <span className="text-[9px] font-medium tracking-wide text-[#64748B]">
+        <span className="hidden text-xs font-medium tracking-wide text-[#94A3B8] sm:block">
           Beyond Music. Beyond Sound.
         </span>
       </div>
@@ -1104,7 +1105,7 @@ export default function App() {
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Desktop Sidebar */}
-        <aside className="hidden w-[240px] shrink-0 flex-col justify-between border-r border-[#222231] bg-[#111118] px-4 py-5 md:flex">
+        <aside className="hidden w-[240px] shrink-0 flex-col overflow-y-auto border-r border-[#222231] bg-[#111118] px-4 py-5 md:flex">
           <div className="space-y-7">
             <button
               type="button"
@@ -1131,23 +1132,23 @@ export default function App() {
                       if (item.id === 'playlists') setSelectedPlaylist(null);
                       setRoute(item.id);
                     }}
-                    className={`relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    className={`relative flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
                       active
-                        ? 'text-white'
-                        : 'text-[#9A9AB0] hover:bg-[#191924] hover:text-[#F4F4F7]'
+                        ? 'text-[#F4F4F7]'
+                        : 'text-[#94A3B8] hover:bg-[#191924] hover:text-[#F4F4F7]'
                     }`}
                   >
                     {active && (
                       <motion.span
                         layoutId="sidebar-active-pill"
                         transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                        className="pointer-events-none absolute inset-0 rounded-xl bg-gradient-to-r from-[#6366F1]/22 to-[#06B6D4]/12 ring-1 ring-[#6366F1]/35 shadow-sm"
+                        className="pointer-events-none absolute inset-0 rounded-lg bg-gradient-to-r from-[#6366F1]/22 to-[#06B6D4]/12 ring-1 ring-[#6366F1]/35 shadow-sm"
                       />
                     )}
                     <Icon strokeWidth={active ? 2.2 : 1.75} className={`relative z-10 h-4 w-4 shrink-0 ${active ? 'text-[#22D3EE]' : ''}`} />
                     <span className="relative z-10 flex-1 text-left">{item.label}</span>
                     {item.id === 'downloads' && importedTracks.length > 0 && (
-                      <span className="rounded-md bg-[#22D3EE]/15 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[#22D3EE]">
+                      <span className="rounded-md bg-[#22D3EE]/15 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-[#22D3EE]">
                         {importedTracks.length}
                       </span>
                     )}
@@ -1157,22 +1158,22 @@ export default function App() {
             </nav>
           </div>
 
-          <div className="space-y-3 border-t border-[#222231] pt-4">
+          <div className="mt-6 space-y-3 border-t border-[#222231] pt-4">
             <PWAInstallButton />
             {authReady && (
               <button
                 type="button"
                 onClick={() => setRoute('settings')}
-                className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-[#1A1A25]"
+                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-[#191924]"
               >
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#24203B] text-xs font-semibold text-[#DDD6FE]">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#24203B] text-xs font-semibold text-[#C4B5FD]">
                   {(user?.displayName || 'G').charAt(0).toUpperCase()}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-xs font-medium text-[#F4F4F7]">
                     {user ? user.displayName || 'Listener' : 'Sign in'}
                   </div>
-                  <div className="truncate text-[11px] text-[#7E7E96]">
+                  <div className="truncate text-xs text-[#7E7E96]">
                     {user ? 'Synced' : 'Local mode'}
                   </div>
                 </div>
@@ -1183,23 +1184,30 @@ export default function App() {
 
         {/* Main Scrollable Viewport */}
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          {/* Compact Mobile Header */}
-          <header className="flex h-14 shrink-0 items-center justify-between border-b border-[#222231] bg-[#111118]/90 px-4 backdrop-blur-md md:hidden">
-            <BrandLogo isPlaying={engine.isPlaying} />
-            <div className="flex items-center gap-2">
+          {/* Compact Mobile Header (with safe-area top inset for Android/iOS status bars) */}
+          <header className="pt-safe flex shrink-0 items-center justify-between gap-2 border-b border-[#222231] bg-[#111118]/92 px-3 pb-2.5 backdrop-blur-md md:hidden">
+            <button
+              type="button"
+              onClick={openLanding}
+              className="min-w-0 shrink-0 text-left"
+              aria-label="NEXORA MUSIC"
+            >
+              <BrandLogo isPlaying={engine.isPlaying} />
+            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
                 aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#28283A] bg-[#171722] text-[#C7C7D6]"
+                className={BTN.icon}
               >
-                {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className="h-4 w-4 text-[#8B5CF6]" />}
+                {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-200" /> : <Moon className="h-4 w-4 text-[#C4B5FD]" />}
               </button>
               <button
                 type="button"
                 onClick={() => setCommandOpen(true)}
                 aria-label="Quick search"
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#28283A] bg-[#171722] text-[#C7C7D6]"
+                className={BTN.icon}
               >
                 <Search className="h-4 w-4" />
               </button>
@@ -1207,7 +1215,7 @@ export default function App() {
                 type="button"
                 onClick={() => setImporterOpen(true)}
                 aria-label="Import Spotify or YouTube playlist"
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#28283A] bg-[#171722] text-[#22D3EE]"
+                className={`${BTN.icon} text-[#22D3EE]`}
               >
                 <Link2 className="h-4 w-4" />
               </button>
@@ -1215,11 +1223,13 @@ export default function App() {
                 type="button"
                 onClick={() => setAiDjOpen(true)}
                 aria-label="AI Vibe DJ"
-                className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-[#8B5CF6] to-[#22D3EE] text-white"
+                className={`${BTN.icon} border-[#8B5CF6]/40 text-[#C4B5FD]`}
               >
                 <Sparkles className="h-4 w-4" />
               </button>
-              <PWAInstallButton compact />
+              <div className="hidden sm:block">
+                <PWAInstallButton compact />
+              </div>
             </div>
           </header>
 
@@ -1228,13 +1238,13 @@ export default function App() {
             <button
               type="button"
               onClick={() => setCommandOpen(true)}
-              className="flex w-full max-w-md items-center justify-between gap-3 rounded-xl border border-[#272739] bg-[#161621] px-3.5 py-2 text-xs text-[#8C8CA3] transition-colors hover:border-[#8B5CF6]/50 hover:text-white"
+              className="flex w-full max-w-md items-center justify-between gap-3 rounded-lg border border-[#272739] bg-[#161621] px-3.5 py-2 text-xs text-[#94A3B8] transition-colors hover:border-[#8B5CF6]/50 hover:text-[#F4F4F7]"
             >
               <span className="flex items-center gap-2.5 truncate">
-                <Search className="h-3.5 w-3.5 text-[#8B5CF6]" />
+                <Search className="h-3.5 w-3.5 text-[#C4B5FD]" />
                 <span>Quick search songs, singers, or jump anywhere…</span>
               </span>
-              <kbd className="rounded-md border border-[#2E2E44] bg-[#0E0E14] px-1.5 py-0.5 font-mono text-[10px] text-[#22D3EE]">
+              <kbd className="rounded-md border border-[#2E2E44] bg-[#0E0E14] px-1.5 py-0.5 font-mono text-xs text-[#22D3EE]">
                 Ctrl K
               </kbd>
             </button>
@@ -1245,24 +1255,24 @@ export default function App() {
                 onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
                 aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
                 title={theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#272739] bg-[#161621] text-[#9A9AB0] transition-colors hover:text-white"
+                className={BTN.icon}
               >
-                {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className="h-4 w-4 text-[#8B5CF6]" />}
+                {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-200" /> : <Moon className="h-4 w-4 text-[#C4B5FD]" />}
               </button>
               <button
                 type="button"
                 onClick={() => setImporterOpen(true)}
                 aria-label="Import Spotify or YouTube playlist"
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#28283A] bg-[#171722] text-[#22D3EE]"
+                className={`${BTN.icon} text-[#22D3EE]`}
               >
                 <Link2 className="h-4 w-4" />
               </button>
               <button
                 type="button"
                 onClick={() => setAiDjOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#8B5CF6] to-[#06B6D4] px-3.5 py-1.5 text-xs font-semibold text-white shadow-md shadow-[#8B5CF6]/20 transition-transform hover:scale-[1.02]"
+                className={`${BTN.secondary} border-[#8B5CF6]/40 hover:border-[#8B5CF6]/70`}
               >
-                <Sparkles className="h-3.5 w-3.5" />
+                <Sparkles className="h-3.5 w-3.5 text-[#C4B5FD]" />
                 <span>AI Vibe DJ</span>
               </button>
               <button
@@ -1270,14 +1280,14 @@ export default function App() {
                 onClick={() => setShortcutsOpen(true)}
                 aria-label="Keyboard shortcuts"
                 title="Keyboard shortcuts (?)"
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#272739] bg-[#161621] text-[#9A9AB0] transition-colors hover:text-white"
+                className={BTN.icon}
               >
                 <Keyboard className="h-4 w-4" />
               </button>
             </div>
           </header>
 
-          <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-8 sm:py-8">
+          <main className="flex-1 overflow-y-auto overscroll-y-contain px-4 py-5 sm:px-8 sm:py-8">
             <AnimatePresence mode="wait">
               <motion.div
                 key={route}
@@ -1629,8 +1639,8 @@ export default function App() {
               key={item.id}
               type="button"
               onClick={() => setRoute(item.id)}
-              className={`relative flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-2xl text-[10px] font-medium transition-colors ${
-                active ? 'text-[#38BDF8]' : 'text-[#8C8CA3]'
+              className={`relative flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-2xl text-xs font-medium transition-colors ${
+                active ? 'text-[#22D3EE]' : 'text-[#94A3B8]'
               }`}
             >
               {active && (

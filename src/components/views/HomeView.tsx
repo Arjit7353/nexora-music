@@ -12,7 +12,6 @@ import {
   Sparkles,
   Tv,
   Upload,
-  WifiOff,
 } from 'lucide-react';
 import type {
   Album,
@@ -44,6 +43,7 @@ import { GENRE_SHELVES } from '../../utils/starterCatalog';
 import { Artwork } from '../Artwork';
 import { TiltCard } from '../TiltCard';
 import { TrackRow } from '../TrackRow';
+import { BTN } from '../../utils/buttonStyles';
 
 interface HomeViewProps {
   tracks: Track[];
@@ -134,10 +134,10 @@ function PlaylistShelfCard({
             <Play className="h-4 w-4 fill-white translate-x-[1px]" />
           </span>
         </div>
-        <div className="mt-3 line-clamp-1 text-sm font-medium text-[#F4F4F7] group-hover:text-white">
+        <div className="mt-3 line-clamp-1 text-sm font-medium text-[#F4F4F7]">
           {playlist.title}
         </div>
-        <div className="mt-0.5 line-clamp-1 text-xs text-[#9A9AB0]">
+        <div className="mt-0.5 line-clamp-1 text-xs text-[#94A3B8]">
           {playlist.creator}
           {plays ? ` · ${plays}` : playlist.trackCount ? ` · ${playlist.trackCount} songs` : ''}
         </div>
@@ -174,20 +174,21 @@ function SongCarouselShelf({
   if (tracks.length === 0) return null;
   return (
     <section>
-      <div className="mb-4 flex items-end justify-between gap-4">
-        <div>
+      <div className="mb-4">
+        <div className="flex items-center justify-between gap-4">
           <h2 className="text-xl font-semibold text-[#F4F4F7]">{title}</h2>
-          <p className="mt-0.5 text-xs text-[#9A9AB0]">{subtitle}</p>
+          {onMore && (
+            <button
+              type="button"
+              onClick={onMore}
+              aria-label={`${moreLabel} ${title}`}
+              className={BTN.secondary}
+            >
+              {moreLabel}
+            </button>
+          )}
         </div>
-        {onMore && (
-          <button
-            type="button"
-            onClick={onMore}
-            className="text-xs font-medium text-[#22D3EE] hover:underline whitespace-nowrap shrink-0"
-          >
-            {moreLabel}
-          </button>
-        )}
+        <p className="mt-1 text-xs text-[#94A3B8]">{subtitle}</p>
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {tracks.slice(0, 10).map((track) => {
@@ -232,10 +233,10 @@ function SongCarouselShelf({
                 <div className="mt-2.5 truncate text-sm font-medium text-[#F4F4F7]">
                   {track.title}
                 </div>
-                <div className="truncate text-xs text-[#9A9AB0]">{track.artist}</div>
+                <div className="truncate text-xs text-[#94A3B8]">{track.artist}</div>
               </button>
               <div className="mt-2 flex items-center justify-between pt-1">
-                <span className="truncate text-[10px] text-[#6E6E85]">
+                <span className="truncate text-xs text-[#7E7E96]">
                   {dl?.status === 'downloaded' ? 'Offline' : track.metadata?.genre || 'Free'}
                 </span>
                 <div className="flex items-center gap-0.5">
@@ -249,12 +250,12 @@ function SongCarouselShelf({
                           ? `${track.title} saved offline`
                           : `Download ${track.title} offline`
                       }
-                      className={`rounded-md p-1 transition-colors hover:bg-white/10 ${
+                      className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-[#191924] ${
                         dl?.status === 'downloaded'
                           ? 'text-[#22D3EE]'
                           : dl?.status === 'downloading'
                           ? 'text-[#C4B5FD]'
-                          : 'text-[#7E7E96] hover:text-white'
+                          : 'text-[#94A3B8] hover:text-[#F4F4F7]'
                       }`}
                     >
                       {dl?.status === 'downloaded' ? (
@@ -270,8 +271,8 @@ function SongCarouselShelf({
                     type="button"
                     onClick={() => onToggleFavorite(track)}
                     aria-label={fav ? `Remove ${track.title} from favorites` : `Like ${track.title}`}
-                    className={`rounded-md p-1 transition-colors hover:bg-white/10 ${
-                      fav ? 'text-[#22D3EE]' : 'text-[#7E7E96] hover:text-white'
+                    className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-[#191924] ${
+                      fav ? 'text-[#22D3EE]' : 'text-[#94A3B8] hover:text-[#F4F4F7]'
                     }`}
                   >
                     <Heart className={`h-3.5 w-3.5 ${fav ? 'fill-[#22D3EE]' : ''}`} />
@@ -315,7 +316,6 @@ export function HomeView({
   onOpenImport,
   onOpenRadio,
   onOpenVideos,
-  onOpenAIVibeDJ,
   userName,
 }: HomeViewProps) {
   const greeting = getGreetingByHour(new Date().getHours());
@@ -480,7 +480,7 @@ export function HomeView({
               {greeting}
               {userName ? `, ${userName.split(' ')[0]}` : ''}
             </p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#F4F4F7] sm:text-3xl">
               {selectedLanguage !== 'all'
                 ? `${activeLangLabel} Hits & Singers`
                 : selectedMood === 'for-you'
@@ -489,40 +489,20 @@ export function HomeView({
             </h1>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {onOpenAIVibeDJ && (
-              <button
-                type="button"
-                onClick={onOpenAIVibeDJ}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#8B5CF6] to-[#06B6D4] px-3.5 py-2 text-xs font-semibold text-white shadow-md shadow-[#8B5CF6]/25 transition-transform hover:scale-[1.02] whitespace-nowrap shrink-0"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                AI Vibe DJ
-              </button>
-            )}
-            {onOpenDownloads && (
-              <button
-                type="button"
-                onClick={onOpenDownloads}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#2A2A3D] bg-[#161622] px-3 py-2 text-xs font-medium text-[#E4E4EC] transition-colors hover:bg-[#202030] whitespace-nowrap shrink-0"
-              >
-                <WifiOff className="h-3.5 w-3.5 text-[#22D3EE]" />
-                Offline{savedOfflineTracks.length > 0 ? ` (${savedOfflineTracks.length})` : ''}
-              </button>
-            )}
             <button
               type="button"
               onClick={onOpenRadio}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#22D3EE]/35 bg-[#0E2028] px-3 py-2 text-xs font-medium text-[#22D3EE] transition-colors hover:bg-[#14303B] whitespace-nowrap shrink-0"
+              className={BTN.secondary}
             >
-              <Radio className="h-3.5 w-3.5" />
+              <Radio className="h-3.5 w-3.5 text-[#22D3EE]" />
               Live FM
             </button>
             <button
               type="button"
               onClick={onOpenVideos}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#2A2A3D] bg-[#161622] px-3 py-2 text-xs font-medium text-[#E4E4EC] transition-colors hover:bg-[#202030] whitespace-nowrap shrink-0"
+              className={BTN.secondary}
             >
-              <Tv className="h-3.5 w-3.5 text-[#8B5CF6]" />
+              <Tv className="h-3.5 w-3.5 text-[#C4B5FD]" />
               Watch
             </button>
           </div>
@@ -531,7 +511,7 @@ export function HomeView({
         {/* Language Row (Spotify / JioSaavn style) */}
         <nav
           aria-label="Music languages"
-          className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]"
+          className="flex gap-2 overflow-x-auto py-1 [scrollbar-width:none]"
         >
           {LANGUAGE_OPTIONS.map((lang) => {
             const active = selectedLanguage === lang.id;
@@ -541,10 +521,10 @@ export function HomeView({
                 type="button"
                 aria-pressed={active}
                 onClick={() => setSelectedLanguage(lang.id)}
-                className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
+                className={`${BTN.chip} ${
                   active
-                    ? 'bg-[#22D3EE] text-[#0E0E13] shadow-lg shadow-[#22D3EE]/20'
-                    : 'border border-[#262638] bg-[#15151E] text-[#D4D4E2] hover:border-[#393954] hover:text-white'
+                    ? 'border-[#22D3EE] bg-[#22D3EE] font-semibold text-[#0E0E13]'
+                    : 'border-[#272739] bg-[#161621] text-[#F4F4F7] hover:border-[#3A3A54]'
                 }`}
               >
                 {lang.label}
@@ -556,7 +536,7 @@ export function HomeView({
         {/* Mood Row */}
         <nav
           aria-label="Mood filters"
-          className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]"
+          className="mt-2 flex gap-2 overflow-x-auto border-t border-[#222231] pt-4 pb-1 [scrollbar-width:none]"
         >
           {MOOD_OPTIONS.map((mood) => {
             const active = selectedMood === mood.id;
@@ -566,10 +546,10 @@ export function HomeView({
                 type="button"
                 aria-pressed={active}
                 onClick={() => handleMoodClick(mood.id)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-all whitespace-nowrap shrink-0 ${
+                className={`${BTN.chip} ${
                   active
-                    ? 'bg-[#8B5CF6] text-white shadow-md shadow-[#8B5CF6]/25'
-                    : 'bg-[#171722] text-[#A3A3BA] hover:bg-[#222230] hover:text-white'
+                    ? 'border-[#8B5CF6] bg-[#8B5CF6] text-white'
+                    : 'border-transparent bg-[#161621] text-[#94A3B8] hover:bg-[#1E1E2C] hover:text-[#F4F4F7]'
                 }`}
               >
                 {mood.label}
@@ -629,10 +609,10 @@ export function HomeView({
               <Play className="h-4 w-4 fill-white/90 transition-transform group-hover:scale-110" />
             </span>
             <div className="min-w-0 flex-1 py-1">
-              <div className="truncate text-xs font-semibold text-white sm:text-sm">
+              <div className="truncate text-xs font-semibold text-[#F4F4F7] sm:text-sm">
                 {tile.label}
               </div>
-              <div className="truncate text-[11px] text-[#8E8EA6]">{tile.sub}</div>
+              <div className="truncate text-xs text-[#94A3B8]">{tile.sub}</div>
             </div>
           </button>
         ))}
@@ -648,12 +628,12 @@ export function HomeView({
               <Sparkles className="h-3.5 w-3.5 text-[#22D3EE]" />
               <span>Made For You · Smart Radio Engine</span>
             </div>
-            <h2 className="text-lg font-semibold text-white sm:text-xl">
+            <h2 className="text-lg font-semibold text-[#F4F4F7] sm:text-xl">
               {affinitySummary
                 ? `Tuned for: ${affinitySummary}`
                 : 'English, Hindi, Punjabi, Bhojpuri & South — all free'}
             </h2>
-            <p className="text-xs text-[#A3A3BA]">
+            <p className="text-xs text-[#94A3B8]">
               {tasteProfile.totalEvents > 0
                 ? `${tasteProfile.totalEvents} listening ${tasteProfile.totalEvents === 1 ? 'signal' : 'signals'} learned on this device · instant preload & offline playback.`
                 : 'Ad-free interface, warm preloading for fast skips, live singers finder, and one-tap offline downloads.'}
@@ -665,7 +645,7 @@ export function HomeView({
               type="button"
               disabled={quickPickQueue.length === 0}
               onClick={() => quickPickQueue[0] && onPlayTrack(quickPickQueue[0], quickPickQueue)}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#8B5CF6] px-4 py-2.5 text-sm font-medium text-white shadow-lg shadow-[#8B5CF6]/25 transition-colors hover:bg-[#7C3AED] disabled:opacity-50 whitespace-nowrap shrink-0"
+              className={BTN.primary}
             >
               <Play className="h-4 w-4 fill-white" />
               Play My Mix
@@ -675,7 +655,7 @@ export function HomeView({
                 type="button"
                 onClick={onResetTaste}
                 title="Reset learned listening preferences"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/25 px-3 py-2.5 text-xs font-medium text-[#C7C7D6] transition-colors hover:bg-black/45 hover:text-white whitespace-nowrap shrink-0"
+                className={BTN.secondary}
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 Reset Taste
@@ -698,34 +678,36 @@ export function HomeView({
       )}
 
       {/* Singers by Language Shelf */}
-      <section className="space-y-3">
-        <div className="flex items-end justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <Mic2 className="h-4 w-4 text-[#22D3EE]" />
-            <div>
+      <section className="space-y-4">
+        <div>
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2">
+              <Mic2 className="h-4 w-4 shrink-0 text-[#22D3EE]" aria-hidden="true" />
               <h2 className="text-lg font-semibold text-[#F4F4F7]">
                 {selectedLanguage === 'all'
                   ? 'Popular singers by language'
                   : `Top ${activeLangLabel} singers`}
               </h2>
-              <p className="text-xs text-[#9A9AB0]">Tap any singer to instantly search their songs & playlists.</p>
             </div>
+            <button
+              type="button"
+              onClick={() => triggerSearch('', selectedLanguage)}
+              className={BTN.secondary}
+            >
+              Find singer
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => triggerSearch('', selectedLanguage)}
-            className="text-xs font-medium text-[#22D3EE] hover:underline whitespace-nowrap shrink-0"
-          >
-            Find singer
-          </button>
+          <p className="mt-1 pl-6 text-xs text-[#94A3B8]">
+            Tap any singer to instantly search their songs &amp; playlists.
+          </p>
         </div>
-        <div className="flex gap-4 overflow-x-auto pb-2 [scrollbar-width:none]">
+        <div className="flex gap-6 overflow-x-auto pb-2 [scrollbar-width:none]">
           {languageSingers.map((singer) => (
             <button
               key={singer.name}
               type="button"
               onClick={() => triggerSearch(singer.query, singer.language)}
-              className="group flex w-[92px] shrink-0 flex-col items-center gap-2 text-center"
+              className="group flex w-[116px] shrink-0 flex-col items-center gap-2.5 text-center"
             >
               <SingerAvatar
                 name={singer.name}
@@ -733,11 +715,11 @@ export function HomeView({
                 gradient={singer.gradient}
                 sizeClass="h-20 w-20"
               />
-              <div className="w-full">
+              <div className="w-full px-1">
                 <div className="truncate text-xs font-medium text-[#F4F4F7] group-hover:text-[#22D3EE]">
                   {singer.name}
                 </div>
-                <div className="truncate text-[10px] text-[#7E7E96]">{singer.tag}</div>
+                <div className="truncate text-xs text-[#7E7E96]">{singer.tag}</div>
               </div>
             </button>
           ))}
@@ -746,30 +728,30 @@ export function HomeView({
 
       {/* Quick Picks */}
       <section>
-        <div className="mb-4 flex items-end justify-between gap-4">
-          <div>
+        <div className="mb-4">
+          <div className="flex items-center justify-between gap-4">
             <h2 className="text-xl font-semibold text-[#F4F4F7]">Quick picks</h2>
-            <p className="mt-0.5 text-xs text-[#9A9AB0]">
-              Tap any song to start an adaptive Smart Radio queue — or download it offline.
-            </p>
+            {quickPickQueue.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onPlayTrack(quickPickQueue[0], quickPickQueue)}
+                className={BTN.secondary}
+              >
+                Play all
+              </button>
+            )}
           </div>
-          {quickPickQueue.length > 0 && (
-            <button
-              type="button"
-              onClick={() => onPlayTrack(quickPickQueue[0], quickPickQueue)}
-              className="text-xs font-medium text-[#22D3EE] hover:underline whitespace-nowrap shrink-0"
-            >
-              Play all
-            </button>
-          )}
+          <p className="mt-1 text-xs text-[#94A3B8]">
+            Tap any song to start an adaptive Smart Radio queue — or download it offline.
+          </p>
         </div>
 
         {loading && !feed ? (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {Array.from({ length: 9 }).map((_, idx) => (
+          <div className="grid grid-cols-1 gap-x-6 gap-y-3 lg:grid-cols-2">
+            {Array.from({ length: 8 }).map((_, idx) => (
               <div
                 key={idx}
-                className="flex items-center gap-3 rounded-xl border border-[#20202E] bg-[#14141C] p-2.5"
+                className="flex items-center gap-3 rounded-xl border border-[#20202E] bg-[#14141C] p-3"
               >
                 <div className="h-12 w-12 shrink-0 animate-pulse rounded-lg bg-[#202030]" />
                 <div className="flex-1 space-y-2">
@@ -780,7 +762,7 @@ export function HomeView({
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-x-6 gap-y-3 lg:grid-cols-2">
             {quickPickItems.map(({ track, reason }) => {
               const active = currentTrackId === track.id;
               const fav = favoriteIds.has(track.id);
@@ -794,7 +776,7 @@ export function HomeView({
               return (
                 <div
                   key={track.id}
-                  className={`group flex items-center gap-2 rounded-xl border p-2.5 transition-all ${
+                  className={`group flex items-center gap-3 rounded-xl border p-3 transition-all ${
                     active
                       ? 'border-[#8B5CF6]/60 bg-[#1F1936] shadow-md shadow-[#8B5CF6]/10'
                       : 'border-[#222232] bg-[#14141D] hover:border-[#373752] hover:bg-[#1A1A27]'
@@ -823,8 +805,8 @@ export function HomeView({
                       >
                         {track.title}
                       </div>
-                      <div className="truncate text-xs text-[#9A9AB0]">{track.artist}</div>
-                      <div className="truncate text-[11px] text-[#7E7E96]">{reason}</div>
+                      <div className="truncate text-xs text-[#94A3B8]">{track.artist}</div>
+                      <div className="truncate text-xs text-[#7E7E96]">{reason}</div>
                     </div>
                   </button>
 
@@ -838,12 +820,12 @@ export function HomeView({
                           ? `${track.title} saved offline`
                           : `Download ${track.title} offline`
                       }
-                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-white/5 ${
+                      className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-[#191924] ${
                         dl?.status === 'downloaded'
                           ? 'text-[#22D3EE]'
                           : dl?.status === 'downloading'
                           ? 'text-[#C4B5FD]'
-                          : 'text-[#7E7E96] hover:text-white'
+                          : 'text-[#94A3B8] hover:text-[#F4F4F7]'
                       }`}
                     >
                       {dl?.status === 'downloaded' ? (
@@ -860,8 +842,8 @@ export function HomeView({
                     type="button"
                     onClick={() => onToggleFavorite(track)}
                     aria-label={fav ? `Remove ${track.title} from favorites` : `Like ${track.title}`}
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-white/5 ${
-                      fav ? 'text-[#22D3EE]' : 'text-[#7E7E96] hover:text-white'
+                    className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-[#191924] ${
+                      fav ? 'text-[#22D3EE]' : 'text-[#94A3B8] hover:text-[#F4F4F7]'
                     }`}
                   >
                     <Heart className={`h-4 w-4 ${fav ? 'fill-[#22D3EE]' : ''}`} />
@@ -952,22 +934,22 @@ export function HomeView({
       {/* Ready Offline Shelf */}
       {savedOfflineTracks.length > 0 && (
         <section>
-          <div className="mb-4 flex items-end justify-between gap-4">
-            <div>
+          <div className="mb-4">
+            <div className="flex items-center justify-between gap-4">
               <h2 className="text-xl font-semibold text-[#F4F4F7]">Ready offline</h2>
-              <p className="mt-0.5 text-xs text-[#9A9AB0]">
-                Instant 0ms playback from your device vault — works even with zero internet.
-              </p>
+              {onOpenDownloads && (
+                <button
+                  type="button"
+                  onClick={onOpenDownloads}
+                  className={BTN.secondary}
+                >
+                  Manage offline
+                </button>
+              )}
             </div>
-            {onOpenDownloads && (
-              <button
-                type="button"
-                onClick={onOpenDownloads}
-                className="text-xs font-medium text-[#22D3EE] hover:underline whitespace-nowrap shrink-0"
-              >
-                Manage offline
-              </button>
-            )}
+            <p className="mt-1 text-xs text-[#94A3B8]">
+              Instant 0ms playback from your device vault — works even with zero internet.
+            </p>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {savedOfflineTracks.slice(0, 5).map((track) => (
@@ -986,7 +968,7 @@ export function HomeView({
                 <div className="mt-2.5 truncate text-xs font-medium text-[#F4F4F7]">
                   {track.title}
                 </div>
-                <div className="truncate text-[11px] text-[#22D3EE]">
+                <div className="truncate text-xs text-[#22D3EE]">
                   {track.artist} · Offline
                 </div>
               </button>
@@ -998,20 +980,20 @@ export function HomeView({
       {/* Hindi & Bollywood Picks (compact JioSaavn tracklist) */}
       {(selectedLanguage === 'all' || selectedLanguage === 'hindi') && (feed?.indiaPicks?.length ?? 0) > 0 && (
         <section>
-          <div className="mb-4 flex items-end justify-between gap-4">
-            <div>
-              <h2 className="text-xl font-semibold text-[#F4F4F7]">Bollywood & Hindi picks</h2>
-              <p className="mt-0.5 text-xs text-[#9A9AB0]">
-                Free-to-stream Desi, Bollywood, and Indie India tracks — tap download to save offline.
-              </p>
+          <div className="mb-4">
+            <div className="flex items-center justify-between gap-4">
+              <h2 className="text-xl font-semibold text-[#F4F4F7]">Bollywood &amp; Hindi picks</h2>
+              <button
+                type="button"
+                onClick={() => triggerSearch('hindi bollywood', 'hindi')}
+                className={BTN.secondary}
+              >
+                Search more
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => triggerSearch('hindi bollywood', 'hindi')}
-              className="text-xs font-medium text-[#22D3EE] hover:underline whitespace-nowrap shrink-0"
-            >
-              Search more
-            </button>
+            <p className="mt-1 text-xs text-[#94A3B8]">
+              Free-to-stream Desi, Bollywood, and Indie India tracks — tap download to save offline.
+            </p>
           </div>
           <div className="rounded-2xl border border-[#232333] bg-[#14141C] p-2">
             {feed!.indiaPicks.slice(0, 6).map((track, idx) => {
@@ -1043,7 +1025,7 @@ export function HomeView({
         <section>
           <div className="mb-4">
             <h2 className="text-xl font-semibold text-[#F4F4F7]">Trending playlists</h2>
-            <p className="mt-0.5 text-xs text-[#9A9AB0]">
+            <p className="mt-0.5 text-xs text-[#94A3B8]">
               Community-curated playlists — open any playlist to stream or download all offline.
             </p>
           </div>
@@ -1070,7 +1052,7 @@ export function HomeView({
                 ? 'Mood & vibe playlists'
                 : `${activeMoodLabel} playlists`}
             </h2>
-            <p className="mt-0.5 text-xs text-[#9A9AB0]">
+            <p className="mt-0.5 text-xs text-[#94A3B8]">
               Updated dynamically from your selected language and mood.
             </p>
           </div>
@@ -1089,22 +1071,22 @@ export function HomeView({
       {/* Live FM Radio Shelf */}
       {liveStations.length > 0 && (
         <section>
-          <div className="mb-4 flex items-end justify-between gap-4">
-            <div>
+          <div className="mb-4">
+            <div className="flex items-center justify-between gap-4">
               <h2 className="text-xl font-semibold text-[#F4F4F7]">Live FM on air now</h2>
-              <p className="mt-0.5 text-xs text-[#9A9AB0]">
-                Hindi, Bollywood, Punjabi, Bhojpuri, South & English live radio streams.
-              </p>
+              <button
+                type="button"
+                onClick={onOpenRadio}
+                className={BTN.secondary}
+              >
+                Open FM Tuner
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={onOpenRadio}
-              className="text-xs font-medium text-[#22D3EE] hover:underline whitespace-nowrap shrink-0"
-            >
-              Open FM Tuner
-            </button>
+            <p className="mt-1 text-xs text-[#94A3B8]">
+              Hindi, Bollywood, Punjabi, Bhojpuri, South &amp; English live radio streams.
+            </p>
           </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {liveStations.map((station) => {
               const active = currentTrackId === station.id;
               return (
@@ -1112,7 +1094,7 @@ export function HomeView({
                   key={station.id}
                   type="button"
                   onClick={() => onPlayTrack(station, liveStations)}
-                  className={`flex items-center gap-3 rounded-2xl border p-3 text-left transition-colors ${
+                  className={`flex items-start gap-3 rounded-2xl border p-3 text-left transition-colors ${
                     active
                       ? 'border-[#22D3EE]/50 bg-[#141F27]'
                       : 'border-[#232333] bg-[#15151C] hover:border-[#34344C] hover:bg-[#1A1A25]'
@@ -1120,13 +1102,13 @@ export function HomeView({
                 >
                   <Artwork src={station.artworkUrl} alt={station.title} className="h-12 w-12" />
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#22D3EE] animate-pulse" />
-                      <span className="truncate text-sm font-medium text-[#F4F4F7]">
+                    <div className="flex items-start gap-1.5">
+                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#22D3EE] animate-pulse" />
+                      <span className="text-sm font-medium leading-snug text-[#F4F4F7]">
                         {station.title}
                       </span>
                     </div>
-                    <div className="truncate text-xs text-[#9A9AB0]">
+                    <div className="mt-0.5 truncate text-xs text-[#94A3B8]">
                       {station.metadata?.countryCode || 'LIVE'}
                       {station.metadata?.bitrate ? ` · ${station.metadata.bitrate} kbps` : ''}
                       {station.metadata?.language ? ` · ${station.metadata.language}` : ''}
@@ -1163,7 +1145,7 @@ export function HomeView({
                   <div className="mt-3 truncate text-sm font-medium text-[#F4F4F7]">
                     {item.title}
                   </div>
-                  <div className="truncate text-xs text-[#9A9AB0]">{item.artist}</div>
+                  <div className="truncate text-xs text-[#94A3B8]">{item.artist}</div>
                 </button>
               );
             })}
@@ -1193,14 +1175,14 @@ export function HomeView({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-[#F4F4F7]">Your offline studio</h2>
-            <p className="mt-0.5 text-xs text-[#9A9AB0]">
+            <p className="mt-0.5 text-xs text-[#94A3B8]">
               Import MP3, FLAC, WAV, or OGG files with full 5-band Web Audio EQ — works 100% offline.
             </p>
           </div>
           <button
             type="button"
             onClick={onOpenImport}
-            className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-xs font-medium text-[#F4F4F7] transition-colors hover:bg-white/10 whitespace-nowrap shrink-0"
+            className={BTN.secondary}
           >
             <Upload className="h-4 w-4" />
             Import Audio
@@ -1218,7 +1200,7 @@ export function HomeView({
               <Artwork src={pl.artworkUrl} alt={pl.name} className="h-14 w-14" rounded="rounded-lg" />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium text-[#F4F4F7]">{pl.name}</div>
-                <div className="truncate text-xs text-[#9A9AB0]">
+                <div className="truncate text-xs text-[#94A3B8]">
                   {pl.trackCount} tracks · Offline ready
                 </div>
               </div>
@@ -1243,7 +1225,7 @@ export function HomeView({
               <div className="mt-2 truncate text-xs font-medium text-[#F4F4F7]">
                 {album.title}
               </div>
-              <div className="truncate text-[11px] text-[#8C8CA3]">{album.artist}</div>
+              <div className="truncate text-xs text-[#94A3B8]">{album.artist}</div>
             </button>
           ))}
         </div>
@@ -1255,7 +1237,7 @@ export function HomeView({
                 key={artist.id}
                 type="button"
                 onClick={() => onSelectArtist(artist)}
-                className="inline-flex items-center gap-2 rounded-full border border-[#262638] bg-[#16161F] py-1 pl-1 pr-3 text-xs text-[#C7C7D6] transition-colors hover:border-[#3A3A54] hover:text-white"
+                className="inline-flex items-center gap-2 rounded-full border border-[#262638] bg-[#16161F] py-1 pl-1 pr-3 text-xs text-[#94A3B8] transition-colors hover:border-[#3A3A54] hover:text-[#F4F4F7]"
               >
                 <Artwork src={artist.artworkUrl} alt={artist.name} className="h-6 w-6" rounded="rounded-full" />
                 <span>{artist.name}</span>
